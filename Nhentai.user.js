@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NHentai Flow
 // @namespace    NEnhanced
-// @version      3.1-Mobile
+// @version      3.1.1-Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -7001,28 +7001,44 @@
             if (cacheAllAbort || !meta || !Array.isArray(meta.pagesData)) return;
             const total = meta.pagesData.length;
             let done = 0;
-            const remaining = Math.max(0, total - startPage);
-            for (let p = startPage + 1; p <= total; p++) {
-                if (cacheAllAbort || !isReader) break;
-                const pd = meta.pagesData[p - 1];
-                if (pd?.path) {
-                    const src = cdnUrl('image', pd.path);
-                    await new Promise(res => {
-                        const im = new Image();
-                        im.decoding = 'async';
-                        if ('fetchPriority' in im) im.fetchPriority = 'low';
-                        const fin = () => { im.onload = im.onerror = null; res(); };
-                        im.onload = fin;
-                        im.onerror = fin;
-                        setTimeout(fin, 8000);
-                        im.src = src;
-                    });
+            const queuePages = [];
+            for (let p = startPage + 1; p <= total; p++) queuePages.push(p);
+            const remaining = queuePages.length;
+            let cursor = 0;
+            const CONCURRENCY = 4;
+            const loadOnePage = (pg) => new Promise(res => {
+                const pd = meta.pagesData[pg - 1];
+                const src = pd?.path ? cdnUrl('image', pd.path) : '';
+                if (!src || prefetchedUrls.has(src)) { res(); return; }
+                lruSetAdd(prefetchedUrls, src, 300);
+                const im = new Image();
+                im.decoding = 'async';
+                if ('fetchPriority' in im) im.fetchPriority = 'low';
+                let settled = false;
+                const fin = () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(tid);
+                    im.onload = im.onerror = null;
+                    res();
+                };
+                const tid = setTimeout(fin, 8000);
+                im.onload = fin;
+                im.onerror = fin;
+                im.src = src;
+            });
+            const worker = async () => {
+                while (!cacheAllAbort && isReader) {
+                    const idx = cursor++;
+                    if (idx >= queuePages.length) break;
+                    await loadOnePage(queuePages[idx]);
+                    done++;
+                    if (btn && btn.isConnected && !cacheAllAbort) {
+                        btn.innerHTML = `<i class="fa fa-circle-notch fa-spin"></i> ${done}/${remaining}`;
+                    }
                 }
-                done++;
-                if (btn && btn.isConnected && !cacheAllAbort) {
-                    btn.innerHTML = `<i class="fa fa-circle-notch fa-spin"></i> ${done}/${remaining}`;
-                }
-            }
+            };
+            await Promise.all(Array.from({ length: Math.min(CONCURRENCY, remaining) }, worker));
             if (!cacheAllAbort && btn && btn.isConnected) {
                 btn.classList.remove('is-caching');
                 btn.classList.add('is-done');
