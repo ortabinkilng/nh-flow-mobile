@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NHentai Flow
 // @namespace    NEnhanced
-// @version      3.1.1-Mobile
+// @version      3.2.0-Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -2314,7 +2314,7 @@
         .gallery:has(.tag-popup.is-open) .nf-resume-badge, .gallery.nf-tags-open .nf-resume-badge { opacity: 0; pointer-events: none; }
         .nf-resume-badge {
             position: absolute; bottom: 3px; left: 3px; z-index: 70;
-            background: rgba(237, 37, 83, 0.94); color: #fff !important;
+            background: var(--nf-accent, #ed2553); color: #fff !important;
             font-size: 10px; font-weight: 800; padding: 3px 7px; border-radius: 4px 4px 0 0;
             pointer-events: auto; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.65);
             letter-spacing: 0.02em; text-decoration: none !important;
@@ -2326,7 +2326,7 @@
         }
         .queue-item .nf-q-resume {
             position: absolute; bottom: 3px; right: 3px; z-index: 4;
-            background: rgba(237, 37, 83, 0.92); color: #fff;
+            background: var(--nf-accent, #ed2553); color: #fff;
             font-size: 9px; font-weight: 800; padding: 1px 4px; border-radius: 3px;
             pointer-events: none;
         }
@@ -5994,12 +5994,16 @@
             favMarker.style.display = showFav ? 'block' : 'none';
             gallery.classList.toggle('nf-two-markers', showQueue && showFav);
             const savedProg = settings.enableReadProgress ? getReadProgress(id) : null;
-            if (savedProg && savedProg.page > 1) {
-                const resumeUrl = `/g/${id}/${savedProg.page}/`;
-                resumeBadge.href = resumeUrl;
-                resumeBadge.dataset.resumeUrl = resumeUrl;
-                resumeBadge.title = `Open page ${savedProg.page} in a new tab`;
-                resumeBadge.innerHTML = `<i class="fa fa-play" style="font-size:8px;"></i> ${savedProg.total ? `Resume ${savedProg.page}/${savedProg.total}` : `Resume p.${savedProg.page}`}`;
+            const knownTotal = savedProg?.total || getCachedPageCount(id) || 0;
+            const isFinished = !!(savedProg && knownTotal > 0 && savedProg.page >= knownTotal);
+            if (savedProg && (savedProg.page > 1 || isFinished)) {
+                const targetUrl = isFinished ? `/g/${id}/` : `/g/${id}/${savedProg.page}/`;
+                resumeBadge.href = targetUrl;
+                resumeBadge.dataset.resumeUrl = targetUrl;
+                resumeBadge.title = isFinished ? 'Finished — open gallery page' : `Open page ${savedProg.page} in a new tab`;
+                resumeBadge.innerHTML = isFinished
+                    ? `<i class="fa fa-check" style="font-size:8px;"></i> Finished`
+                    : `<i class="fa fa-play" style="font-size:8px;"></i> ${knownTotal ? `Resume ${savedProg.page}/${knownTotal}` : `Resume p.${savedProg.page}`}`;
                 resumeBadge.style.display = 'inline-flex';
             } else {
                 resumeBadge.style.display = 'none';
