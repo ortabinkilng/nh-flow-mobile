@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NHentai Flow
 // @namespace    NEnhanced
-// @version      3.0-mobile
+// @version      3.1-Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -62,6 +62,12 @@
         enableReaderProgressBar: true,
         readerColorFilter: 'none',
         readerTapZonePct: 32,
+        readerMaxWidthPct: 100,
+        readerSwipeDownExit: false,
+        enableHaptics: false,
+        accentTheme: 'pink',
+        globalMinPages: 0,
+        globalMaxPages: 0,
         readerLongStripGap: 6,
         longStripAutoScrollSpeed: 2,
         readerBrightness: 100,
@@ -92,6 +98,9 @@
         readerAutoAdvanceSec: [3, 60, 1],
         readerPreloadCount: [1, 10, 1],
         readerTapZonePct: [20, 45, 2],
+        readerMaxWidthPct: [60, 100, 5],
+        globalMinPages: [0, 1000, 5],
+        globalMaxPages: [0, 1000, 5],
         readerLongStripGap: [0, 24, 2],
         longStripAutoScrollSpeed: [1, 3, 1],
         readerBrightness: [30, 100, 5]
@@ -122,7 +131,8 @@
         blacklistMode: new Set(['dim', 'hide']),
         readerTapDirection: new Set(['ltr', 'rtl']),
         readerFitMode: new Set(['default', 'fit-height', 'fit-width', 'original']),
-        readerColorFilter: new Set(['none', 'grayscale', 'sepia', 'soft-contrast'])
+        readerColorFilter: new Set(['none', 'grayscale', 'sepia', 'soft-contrast']),
+        accentTheme: new Set(['pink', 'purple', 'cyan', 'emerald', 'amber'])
     };
 
     function loadSettings(stored) {
@@ -248,6 +258,7 @@
         });
         if (pageBookmarksList.length > 300) pageBookmarksList.length = 300;
         savePageBookmarksList();
+        nfHaptic(14);
         return true;
     }
 
@@ -829,6 +840,11 @@
         scheduleCardMetaFetch(sid);
     }
 
+    function nfHaptic(ms = 12) {
+        if (!settings.enableHaptics) return;
+        try { if (navigator.vibrate) navigator.vibrate(ms); } catch (_) {}
+    }
+
     function clearBlacklistPlaceholder(gallery) {
         const ph = gallery.querySelector('.nf-bl-placeholder');
         if (ph) ph.remove();
@@ -837,7 +853,15 @@
 
     function applyBlacklistToCard(gallery, rules = getBlacklistRules()) {
         if (!gallery) return;
-        gallery.classList.remove('nf-blacklisted-dim', 'nf-blacklisted-hide');
+        gallery.classList.remove('nf-blacklisted-dim', 'nf-blacklisted-hide', 'nf-page-filtered-dim');
+        const gMin = numSetting('globalMinPages');
+        const gMax = numSetting('globalMaxPages');
+        if (gMin > 0 || gMax > 0) {
+            const pc = gallery.dataset.gid ? getCachedPageCount(gallery.dataset.gid) : 0;
+            if (pc > 0 && ((gMin > 0 && pc < gMin) || (gMax > 0 && pc > gMax))) {
+                gallery.classList.add('nf-page-filtered-dim');
+            }
+        }
         if (!settings.enableBlacklist || !rules.length) {
             clearBlacklistPlaceholder(gallery);
             return;
@@ -1460,6 +1484,17 @@
         cl.toggle('nf-reader-filter-sepia', settings.readerColorFilter === 'sepia');
         cl.toggle('nf-reader-filter-soft', settings.readerColorFilter === 'soft-contrast');
         document.documentElement?.style.setProperty('--nf-strip-gap', `${numSetting('readerLongStripGap')}px`);
+        document.documentElement?.style.setProperty('--nf-reader-max-w', `${numSetting('readerMaxWidthPct')}%`);
+        const ACCENTS = {
+            pink: ['#ed2553', '#ff3b6a'],
+            purple: ['#7c3aed', '#8b5cf6'],
+            cyan: ['#0891b2', '#06b6d4'],
+            emerald: ['#059669', '#10b981'],
+            amber: ['#d97706', '#f59e0b']
+        };
+        const [acc, accHov] = ACCENTS[settings.accentTheme] || ACCENTS.pink;
+        document.documentElement?.style.setProperty('--nf-accent', acc);
+        document.documentElement?.style.setProperty('--nf-accent-hover', accHov);
         if (typeof syncReaderProgressBar === 'function') syncReaderProgressBar();
         cl.toggle('disable-preview-nav', !settings.previewNav);
         if (typeof syncReaderFitButtons === 'function') syncReaderFitButtons();
@@ -1821,7 +1856,7 @@
         .gallery.nf-two-markers .marker-queue { transform: translateX(calc(-100% - 1px)); }
         .gallery.nf-two-markers .marker-fav { transform: translateX(1px); }
         .marker-blue i { color: #5b26ed; }
-        .marker-pink i { color: #ed2553; }
+        .marker-pink i { color: var(--nf-accent, #ed2553); }
         body.nf-scroll-locked { position: fixed; left: 0; right: 0; width: 100%; overflow: hidden !important; overscroll-behavior: none; }
 
         /* --- MOBILE-ONLY HELPERS (hidden by default) --- */
@@ -1836,7 +1871,7 @@
         .nh-context-menu { position: fixed; z-index: 10000; max-width: calc(100vw - 16px); width: 165px; background: #1f1f1f; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.6); display: none; flex-direction: column; padding: 5px 0 0 0; font-size: 12px; }
         .nh-context-menu.is-visible { display: flex; }
         .nh-cm-sheet-header { display: none; padding: 12px 16px; border-bottom: 1px solid #333; font-size: 13px; font-weight: 700; color: #eaeaea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .nf-cm-pages { color: #ed2553; font-size: 11px; margin-left: 4px; }
+        .nf-cm-pages { color: var(--nf-accent, #ed2553); font-size: 11px; margin-left: 4px; }
         .nh-cm-item { padding: 8px 15px; cursor: pointer; display: flex; color: #ddd; text-decoration: none; align-items: center; }
         .nh-cm-item:hover { background: #4d4d4d; color: #fff; }
         .nh-cm-footer { margin-top: 5px; padding: 10px 12px; border-top: 1px solid #333; color: #777; font-size: 0.75em; cursor: pointer; border-radius: 0 0 6px 6px; text-align: center; }
@@ -1885,8 +1920,8 @@
         .seek-container { position: absolute; bottom: 0; left: 0; width: 100%; height: 30px; z-index: 60; cursor: pointer; display: flex; align-items: flex-end; }
         .seek-bg { width: 100%; height: 15px; background: rgba(31,31,31,0.65); transform: scaleY(0.25); transform-origin: bottom; transition: transform 0.12s; position: relative; }
         .seek-container:hover .seek-bg, .seek-container.is-scrubbing .seek-bg { transform: scaleY(1); }
-        .seek-fill { height: 100%; background: #ed2553; width: 100%; transform: scaleX(0); transform-origin: left; transition: transform 0.08s linear; }
-        .seek-tooltip { position: absolute; bottom: 18px; transform: translateX(-50%); background: #ed2553; color: #fff; font-size: 10px; padding: 2px 5px; border-radius: .3em; opacity: 0; pointer-events: none; white-space: nowrap; font-weight: bold; transition: opacity 0.1s; }
+        .seek-fill { height: 100%; background: var(--nf-accent, #ed2553); width: 100%; transform: scaleX(0); transform-origin: left; transition: transform 0.08s linear; }
+        .seek-tooltip { position: absolute; bottom: 18px; transform: translateX(-50%); background: var(--nf-accent, #ed2553); color: #fff; font-size: 10px; padding: 2px 5px; border-radius: .3em; opacity: 0; pointer-events: none; white-space: nowrap; font-weight: bold; transition: opacity 0.1s; }
         .seek-container:hover .seek-tooltip, .seek-container.is-scrubbing .seek-tooltip, .seek-container.is-flash .seek-tooltip { opacity: 1; }
         .touch-open-cue { display: none; }
 
@@ -1953,7 +1988,7 @@
         }
         :fullscreen .exit-fs-indicator:hover,
         body.nf-reader-theater .exit-fs-indicator:hover,
-        body.nf-reader-theater .exit-fs-indicator.is-revealed { color: #ed2553; opacity: 1; }
+        body.nf-reader-theater .exit-fs-indicator.is-revealed { color: var(--nf-accent, #ed2553); opacity: 1; }
         body.nf-reader-theater nav,
         body.nf-reader-theater .reader-bar,
         body.nf-reader-theater .queue-dock,
@@ -1983,7 +2018,8 @@
         }
 
         /* --- SETTINGS MODAL STYLES --- */
-        .nf-modal-overlay { --nf-accent: #ed2553; --nf-accent-hover: #ff3b6a; --nf-bg: #1b1b1b; --nf-bg-2: #232323; --nf-line: rgba(255,255,255,.08); --nf-text: #eaeaea; --nf-muted: #8c8c8c;
+        :root { --nf-accent: #ed2553; --nf-accent-hover: #ff3b6a; }
+        .nf-modal-overlay { --nf-bg: #1b1b1b; --nf-bg-2: #232323; --nf-line: rgba(255,255,255,.08); --nf-text: #eaeaea; --nf-muted: #8c8c8c;
             position: fixed; inset: 0; z-index: 999999; display: flex; justify-content: center; align-items: center; padding: 16px; box-sizing: border-box;
             background: rgba(0,0,0,.72); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s, visibility 0s linear .15s; }
         .nf-modal-overlay.active { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .15s; }
@@ -2045,12 +2081,12 @@
         .nf-stats-goals-sub { font-size: 11px; color: #999; font-weight: 500; }
         .nf-stats-goals-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
         .nf-goal-bar { height: 6px; background: #252525; border-radius: 999px; overflow: hidden; margin-top: 8px; }
-        .nf-goal-fill { height: 100%; background: linear-gradient(90deg, #ed2553, #ff6b8d); border-radius: 999px; }
+        .nf-goal-fill { height: 100%; background: linear-gradient(90deg, var(--nf-accent, #ed2553), #ff6b8d); border-radius: 999px; }
         .nf-goal-meta { font-size: 10px; color: #aaa; margin-top: 4px; font-variant-numeric: tabular-nums; }
         .nf-goal-controls { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-top: 10px; }
         .nf-goal-control { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: #bbb; font-weight: 600; }
         .nf-goal-input { width: 96px; height: 34px; background: #262626; border: 1px solid #3a3a3a; border-radius: 6px; color: #fff; padding: 0 8px; font-size: 13px; }
-        .nf-goal-input:focus { outline: none; border-color: #ed2553; }
+        .nf-goal-input:focus { outline: none; border-color: var(--nf-accent, #ed2553); }
         .nf-goal-hint { font-size: 11px; color: #888; padding-bottom: 8px; }
         .nf-stats-note { font-size: 12px; color: #999; line-height: 1.5; margin: 0; padding: 2px 2px 0; }
         .nf-btn { -webkit-appearance: none; appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 9px 14px; border: none; border-radius: 4px; background: #2a2a2a; color: var(--nf-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
@@ -2081,8 +2117,8 @@
         .btn-queue-add { background: #5b26ed !important; }
         .btn-queue-add:hover { background: #7f55f1 !important; }
         .btn-tag-selector.is-active { background: #3d643f !important; color: #fff !important; }
-        .btn-tag-search { background: #ed2553 !important; color: #fff !important; }
-        .btn-tag-search:hover { background: #ff3b6a !important; }
+        .btn-tag-search { background: var(--nf-accent, #ed2553) !important; color: #fff !important; }
+        .btn-tag-search:hover { background: var(--nf-accent-hover, #ff3b6a) !important; }
         .btn-tag-blacklist { background: #7f1d1d !important; color: #fff !important; }
         .btn-tag-blacklist:hover { background: #991b1b !important; }
         #tags .tag-selected,
@@ -2102,7 +2138,7 @@
         body.tag-select-active #cover { display: none !important; }
         body.tag-select-active #info-block, body.tag-select-active #info { width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
         .comments-scroll-btn { color: #d9d9d9; position: fixed; bottom: 20px; left: 20px; display: flex; padding: .7em; border-radius: 5px; min-width: 42px; min-height: 42px; background: #1a1a1a; cursor: pointer; align-items: center; justify-content: center; pointer-events: auto; z-index: 155; }
-        .comments-count, .queue-count { position: absolute; top: -4px; right: -4px; background: #ed2553; font-size: 10px; font-weight: bold; min-width: 18px; height: 18px; border-radius: 9px; display: flex; align-items: center; justify-content: center; padding: 0 4px; user-select: none; box-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+        .comments-count, .queue-count { position: absolute; top: -4px; right: -4px; background: var(--nf-accent, #ed2553); font-size: 10px; font-weight: bold; min-width: 18px; height: 18px; border-radius: 9px; display: flex; align-items: center; justify-content: center; padding: 0 4px; user-select: none; box-shadow: 0 2px 4px rgba(0,0,0,0.5); }
 
         /* --- QUEUE --- */
         .queue-dock { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; align-items: flex-end; z-index: 160; pointer-events: none; }
@@ -2120,7 +2156,7 @@
         .queue-btn-action, .queue-dock-btn { cursor: pointer; user-select: none; font-size: 12px; color: #fff !important; background: #4d4d4d; padding: 6px 10px; border-radius: 4px; text-decoration: none; display: inline-flex; align-items: center; }
         .queue-dock-btn { border: none; padding: 6px 18px; min-height: 32px; }
         .queue-btn-action:hover, .queue-dock-btn:hover:not(:disabled) { background: #595959; }
-        .queue-done { background: #ed2553; }
+        .queue-done { background: var(--nf-accent, #ed2553); }
         .queue-done:hover { background: #f15478; }
         .queue-dock-btn:disabled { opacity: 0.3; cursor: not-allowed; }
         .queue-list { display: grid; grid-template-columns: repeat(4, 1fr); scrollbar-width: none; touch-action: pan-x; gap: 6px; padding: 8px; max-height: min(430px, 52vh); max-height: min(430px, 52dvh); overflow-y: auto; overscroll-behavior: contain; margin: 0; list-style: none; content-visibility: auto; contain-intrinsic-size: 430px; }
@@ -2172,7 +2208,7 @@
         .btn-q-tool::after { content: attr(data-text); font-weight: bold; height: 0; visibility: hidden; overflow: hidden; user-select: none; pointer-events: none; }
         .btn-q-tool.active { background: #2e2e2e; font-weight: bold; }
         .q-sort-label { border-radius: 0; cursor: default; }
-        .q-discover { background: linear-gradient(90deg, #5b26ed, #ed2553, #5b26ed); background-size: 200% 100%; background-position: 0% 50%; min-width: 151px; }
+        .q-discover { background: linear-gradient(90deg, #5b26ed, var(--nf-accent, #ed2553), #5b26ed); background-size: 200% 100%; background-position: 0% 50%; min-width: 151px; }
         @media (prefers-reduced-motion: no-preference) { .q-discover.is-processing { animation: q-discover-gradient 1.5s linear infinite; } }
         @keyframes q-discover-gradient { 0% { background-position: 0% 50%; } 100% { background-position: -200% 50%; } }
         .q-discover-info { position: relative; align-self: center; margin-left: 8px; }
@@ -2195,7 +2231,7 @@
         .sse-actions { margin-left: auto; display: flex; gap: 6px; }
         .btn-sse-save, .btn-sse-edit { background: #4d4d4d; color: #fff; border: none; padding: 0 12px; border-radius: 3px; line-height: 38px; cursor: pointer; font-weight: bold; }
         .btn-sse-save:hover, .btn-sse-edit:hover { background: #595959; }
-        #btn-confirm-del, #btn-finish-reorder { background: #ed2553; }
+        #btn-confirm-del, #btn-finish-reorder { background: var(--nf-accent, #ed2553); }
         #btn-confirm-del:hover, #btn-finish-reorder:hover { background: #f15478; }
         .btn-sse-clear { background: #6b2b36; }
         .btn-sse-clear:hover { background: #8a3543; }
@@ -2224,10 +2260,10 @@
         .sse-list.reorder-mode .ss-text { pointer-events: none; }
         .ss-pill.is-dragging, .ss-separator.is-dragging { opacity: 0.4; transform: scale(0.90); transition: transform 0.2s; }
         .ss-pill.is-pressing, .ss-separator.is-pressing { transform: scale(0.95); transition: transform 0.2s; opacity: 0.8; }
-        .ss-pill.drag-over { box-shadow: 5px 5px #ed2553; }
+        .ss-pill.drag-over { box-shadow: 5px 5px var(--nf-accent, #ed2553); }
         .ss-separator { flex-basis: 100%; height: 2px; background: #2e2e2e; margin: 4px 0; position: relative; }
         .sse-list.reorder-mode .ss-separator { cursor: grab; height: 14px; background: transparent; border: 1px dashed #555; }
-        .ss-separator.drag-over { border: 2px solid #ed2553 !important; }
+        .ss-separator.drag-over { border: 2px solid var(--nf-accent, #ed2553) !important; }
         .sse-list.delete-mode .ss-separator { cursor: pointer; height: 10px; }
         body:not(.f-saved-search) .search-saved-trigger,
         body:not(.f-saved-search) .saved-search-extension { display: none !important; }
@@ -2248,12 +2284,12 @@
         .nf-pag-fallback { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px; margin: 20px 0; }
         .nf-pag-fallback a { display: inline-block; min-width: 36px; padding: 8px 10px; text-align: center; border-radius: 3px; background: #1f1f1f; color: #d9d9d9; text-decoration: none; font-weight: bold; }
         .nf-pag-fallback a:hover { background: #383838; }
-        .nf-pag-fallback a.current { background: #ed2553; color: #fff; }
+        .nf-pag-fallback a.current { background: var(--nf-accent, #ed2553); color: #fff; }
 
         /* --- SCROLL PROGRESS BAR --- */
         #nh-scroll-progress-wrap { position: fixed; left: 0; bottom: 0; width: 100%; height: 4px; background: transparent; z-index: 2147483647; pointer-events: none; opacity: 0; transition: opacity 0.2s; }
         #nh-scroll-progress-wrap.active { opacity: 1; }
-        #nh-scroll-progress-bar { height: 100%; width: 0%; background: #ed2553; box-shadow: 0 0 8px #ed2553; border-radius: 0 2px 2px 0; }
+        #nh-scroll-progress-bar { height: 100%; width: 0%; background: var(--nf-accent, #ed2553); box-shadow: 0 0 8px var(--nf-accent, #ed2553); border-radius: 0 2px 2px 0; }
         @media (pointer: coarse) { #nh-scroll-progress-wrap { height: 6px; bottom: env(safe-area-inset-bottom, 0px); } }
 
         /* --- SEARCH SHORTCUT HINT --- */
@@ -2286,7 +2322,7 @@
             transition: background 0.15s ease, transform 0.15s ease;
         }
         .nf-resume-badge:hover, .nf-resume-badge:active {
-            background: #ff3b6a; transform: scale(1.04);
+            background: var(--nf-accent-hover, #ff3b6a); transform: scale(1.04);
         }
         .queue-item .nf-q-resume {
             position: absolute; bottom: 3px; right: 3px; z-index: 4;
@@ -2300,8 +2336,8 @@
             font-size: 9px; padding: 2px 4px; border-radius: 3px; line-height: 1;
             pointer-events: none;
         }
-        .btn-resume-read { background: #ed2553 !important; color: #fff !important; }
-        .btn-resume-read:hover { background: #ff3b6a !important; }
+        .btn-resume-read { background: var(--nf-accent, #ed2553) !important; color: #fff !important; }
+        .btn-resume-read:hover { background: var(--nf-accent-hover, #ff3b6a) !important; }
         body:not(.f-read-progress) .nf-resume-badge,
         body:not(.f-read-progress) .nf-q-resume,
         body:not(.f-read-progress) .btn-resume-read { display: none !important; }
@@ -2316,7 +2352,7 @@
             width: 100%; min-height: 64px; resize: vertical; background: #222; color: #eee;
             border: 1px solid #3a3a3a; border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.4;
         }
-        .nf-gallery-note-input:focus { outline: none; border-color: #ed2553; }
+        .nf-gallery-note-input:focus { outline: none; border-color: var(--nf-accent, #ed2553); }
         .nf-gallery-note-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
         .nf-gallery-note-actions .nf-btn { min-height: 34px; padding: 6px 12px; font-size: 12px; }
         @media (pointer: coarse) {
@@ -2337,8 +2373,8 @@
             color: #aaa; font-size: 12px; text-align: center; padding: 10px; cursor: pointer;
             user-select: none;
         }
-        .nf-bl-placeholder:hover { background: rgba(34, 34, 34, 0.96); color: #fff; border-color: #ed2553; }
-        .nf-bl-placeholder i { font-size: 18px; color: #ed2553; }
+        .nf-bl-placeholder:hover { background: rgba(34, 34, 34, 0.96); color: #fff; border-color: var(--nf-accent, #ed2553); }
+        .nf-bl-placeholder i { font-size: 18px; color: var(--nf-accent, #ed2553); }
         .nf-bl-placeholder small { font-size: 10px; color: #777; }
         .nf-tag-chip { display: inline-flex; align-items: stretch; margin: 1.5px; vertical-align: middle; max-width: 100%; }
         .nf-tag-chip .tag-pill { margin: 0; border-radius: .3em 0 0 .3em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -2409,7 +2445,7 @@
         .sse-list.reorder-mode .ss-group-header { cursor: grab; border: 1px dashed #555; padding: 4px 8px; border-radius: 4px; }
         .sse-list.delete-mode .ss-group-header { cursor: pointer; padding: 3px 6px; border-radius: 4px; }
         .ss-group-header.to-delete { background: #251818; opacity: .7; text-decoration: line-through; }
-        .ss-group-header.drag-over { border: 2px solid #ed2553 !important; }
+        .ss-group-header.drag-over { border: 2px solid var(--nf-accent, #ed2553) !important; }
 
         /* --- GRID INSTANT QUICK-FILTER BAR --- */
         .nf-grid-filter-bar {
@@ -2424,7 +2460,7 @@
             background: #262626; border: 1px solid #383838; border-radius: 4px;
             color: #eaeaea; font-size: 13px;
         }
-        .nf-grid-filter-input:focus { outline: none; border-color: #ed2553; }
+        .nf-grid-filter-input:focus { outline: none; border-color: var(--nf-accent, #ed2553); }
         .nf-grid-filter-clear {
             position: absolute; right: 6px; background: transparent; border: none; color: #888;
             cursor: pointer; font-size: 12px; padding: 4px; display: none;
@@ -2436,7 +2472,7 @@
             padding: 4px 9px; font-size: 11px; font-weight: 700; cursor: pointer; user-select: none;
         }
         .nf-gf-chip:hover { background: #343434; color: #fff; }
-        .nf-gf-chip.is-active { background: #ed2553; border-color: #ed2553; color: #fff; }
+        .nf-gf-chip.is-active { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); color: #fff; }
         .nf-gf-reset { background: #333; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 4px 9px; font-size: 11px; font-weight: 700; cursor: pointer; }
         .nf-gf-reset:hover { background: #444; color: #fff; }
         .nf-gf-pages {
@@ -2459,7 +2495,7 @@
         .nf-continue-shelf { max-width: 1180px; margin: 10px auto 6px; padding: 0 12px; }
         .nf-cs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
         .nf-cs-title { font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #bbb; display: inline-flex; align-items: center; gap: 6px; }
-        .nf-cs-title i { color: #ed2553; }
+        .nf-cs-title i { color: var(--nf-accent, #ed2553); }
         .nf-cs-hide { background: transparent; border: none; color: #888; font-size: 11px; cursor: pointer; padding: 4px 8px; border-radius: 4px; }
         .nf-cs-hide:hover { color: #fff; background: rgba(255,255,255,.06); }
         .nf-cs-track { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
@@ -2478,7 +2514,7 @@
         .nf-cs-name { font-size: 11px; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
         .nf-cs-progress { font-size: 10px; color: #9a9a9a; font-variant-numeric: tabular-nums; }
         .nf-cs-bar { display: block; height: 3px; background: #2c2c2c; }
-        .nf-cs-bar > span { display: block; height: 100%; background: #ed2553; }
+        .nf-cs-bar > span { display: block; height: 100%; background: var(--nf-accent, #ed2553); }
         @media (max-width: 600px) {
             .nf-continue-shelf { padding: 0 8px; margin: 8px auto 4px; }
             .nf-cs-item { flex-basis: 150px; }
@@ -2582,14 +2618,14 @@
         .nf-rep-btn:hover { background: #444; }
         .nf-rep-btn-primary { background: #5b26ed; }
         .nf-rep-btn-primary:hover { background: #7446f5; }
-        .nf-rep-btn-accent { background: #ed2553; }
-        .nf-rep-btn-accent:hover { background: #ff3b6a; }
+        .nf-rep-btn-accent { background: var(--nf-accent, #ed2553); }
+        .nf-rep-btn-accent:hover { background: var(--nf-accent-hover, #ff3b6a); }
 
         /* --- TOAST NOTIFICATION --- */
         .nf-toast {
             position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px));
             transform: translateX(-50%) translateY(16px); z-index: 1000000;
-            background: #232323; color: #fff; border: 1px solid #444; border-left: 4px solid #ed2553;
+            background: #232323; color: #fff; border: 1px solid #444; border-left: 4px solid var(--nf-accent, #ed2553);
             border-radius: 6px; padding: 10px 16px; font-size: 13px; font-weight: 600;
             box-shadow: 0 8px 24px rgba(0,0,0,0.65); opacity: 0; pointer-events: none;
             transition: opacity 0.18s ease, transform 0.18s ease; max-width: calc(100vw - 24px);
@@ -2620,7 +2656,7 @@
 
         .nf-page-filter-bar { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
         .nf-page-pill { background: #363636; color: #ddd; border: 1px solid #4d4d4d; border-radius: 4px; padding: 3px 7px; font-size: 11px; font-weight: 700; cursor: pointer; }
-        .nf-page-pill:hover, .nf-page-pill.is-active { background: #ed2553; border-color: #ed2553; color: #fff; }
+        .nf-page-pill:hover, .nf-page-pill.is-active { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); color: #fff; }
         .nf-index-random-btn { background: #262626; color: #eaeaea !important; border: 1px solid #3a3a3a; border-radius: 5px; padding: 7px 14px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none !important; }
         .nf-index-random-btn:hover { background: #363636; color: #fff !important; }
 
@@ -2747,7 +2783,7 @@
                 min-height: 46px; border: 0; border-radius: 8px; background: #333;
                 color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
             }
-            .nh-cm-quick button:active { background: #ed2553; }
+            .nh-cm-quick button:active { background: var(--nf-accent, #ed2553); }
 
             body.nf-sheet-open .nf-toast,
             body.nf-queue-sheet-open .nf-toast,
@@ -2866,7 +2902,7 @@
         body.nf-is-reader.nf-reader-filter-soft #image-container img { filter: contrast(0.88) brightness(0.95); }
         #nf-reader-progress-bar {
             position: fixed; top: 0; left: 0; height: 2px; width: 0%;
-            background: #ed2553; z-index: 99992; pointer-events: none;
+            background: var(--nf-accent, #ed2553); z-index: 99992; pointer-events: none;
             transition: width 0.2s ease; display: none;
         }
         .btn-reader-cache-all.is-caching { background: #1d4ed8 !important; color: #fff !important; }
@@ -2887,6 +2923,48 @@
             padding: 1px 4px; border-radius: 3px; background: rgba(20,20,20,0.88);
             color: #facc15; font-size: 9px; font-weight: 800; pointer-events: none;
         }
+        body.nf-is-reader:not(.nf-reader-theater):not(.nf-reader-fit-original) #image-container img:not(.nf-spread-companion) {
+            max-width: var(--nf-reader-max-w, 100%) !important;
+        }
+        .gallery.nf-page-filtered-dim { opacity: 0.22; filter: grayscale(70%); transition: opacity 0.18s; }
+        .gallery.nf-page-filtered-dim:hover { opacity: 0.92; filter: none; }
+        #nf-reader-filmstrip {
+            display: none; width: 100%; box-sizing: border-box; overflow-x: auto; gap: 6px; padding: 6px 4px;
+            scrollbar-width: none; border-top: 1px solid #2e2e2e; order: 5;
+            grid-column: 1 / -1; grid-row: 3;
+        }
+        #nf-reader-filmstrip.is-open { display: flex; }
+        .nf-fs-thumb {
+            flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 2px;
+            text-decoration: none !important; color: #bbb !important; font-size: 10px; font-weight: 700;
+            padding: 2px; border-radius: 4px; border: 2px solid transparent;
+        }
+        .nf-fs-thumb.is-current { border-color: var(--nf-accent, #ed2553); color: #fff !important; }
+        .nf-fs-thumb img { width: 44px; height: 62px; object-fit: cover; border-radius: 3px; background: #141414; }
+        .btn-reader-filmstrip.is-active { background: var(--nf-accent, #ed2553) !important; color: #fff !important; }
+        .nf-save-taxonomy-btn {
+            display: inline-flex; align-items: center; gap: 5px; margin-left: 10px;
+            padding: 4px 10px; border-radius: 6px; border: 1px solid #444;
+            background: #252525; color: #eee; font-size: 12px; font-weight: 700; cursor: pointer; vertical-align: middle;
+        }
+        .nf-save-taxonomy-btn:hover { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); color: #fff; }
+        .nf-q-tag-pick {
+            height: 30px; padding: 0 8px; border-radius: 4px; border: 1px solid #3c3c3c;
+            background: #262626; color: #eee; font-size: 12px; cursor: pointer;
+        }
+        .nf-q-tag-pick:hover { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); }
+        .nf-stats-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .nf-stats-tag-chip {
+            display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+            border-radius: 999px; background: #262626; border: 1px solid #3b3b3b;
+            color: #eaeaea !important; font-size: 12px; font-weight: 600; text-decoration: none !important;
+        }
+        .nf-stats-tag-chip:hover { border-color: var(--nf-accent, #ed2553); color: #fff !important; }
+        .nf-shortcut-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid #2b2b2b; font-size: 13px; }
+        .nf-kbd {
+            display: inline-block; padding: 2px 7px; border-radius: 4px; background: #2b2b2b;
+            border: 1px solid #4a4a4a; color: #fff; font-family: monospace; font-size: 12px; font-weight: 700;
+        }
         #image-container.nf-spread-active {
             display: flex !important; justify-content: center; align-items: center; gap: 6px; flex-wrap: nowrap;
         }
@@ -2895,12 +2973,12 @@
         .btn-reader-spread.is-active,
         .btn-reader-autoscroll.is-playing,
         .btn-reader-bookmark.is-saved,
-        .nf-gf-batch.is-active { background: #ed2553 !important; color: #fff !important; border-color: #ed2553 !important; }
+        .nf-gf-batch.is-active { background: var(--nf-accent, #ed2553) !important; color: #fff !important; border-color: var(--nf-accent, #ed2553) !important; }
         .nf-gf-batch { background: #282828; color: #ccc; border: 1px solid #3a3a3a; border-radius: 4px; padding: 4px 9px; font-size: 11px; font-weight: 700; cursor: pointer; }
-        .gallery.nf-batch-selected { outline: 3px solid #ed2553 !important; outline-offset: -3px; }
+        .gallery.nf-batch-selected { outline: 3px solid var(--nf-accent, #ed2553) !important; outline-offset: -3px; }
         .gallery.nf-batch-selected::after {
             content: '✓'; position: absolute; top: 6px; right: 6px; z-index: 80;
-            width: 22px; height: 22px; border-radius: 50%; background: #ed2553; color: #fff;
+            width: 22px; height: 22px; border-radius: 50%; background: var(--nf-accent, #ed2553); color: #fff;
             font-size: 13px; font-weight: 900; display: flex; align-items: center; justify-content: center;
         }
         .nf-batch-bar {
@@ -2935,7 +3013,7 @@
             padding: 10px 22px; border-radius: 8px; border: 1px solid #444;
             background: #252525; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer;
         }
-        .nf-load-more-btn:hover { background: #ed2553; border-color: #ed2553; }
+        .nf-load-more-btn:hover { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); }
         .nf-gallery-bookmarks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .nf-gb-pill {
             display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
@@ -2949,7 +3027,7 @@
         }
         .nf-img-retry-btn:hover { background: #3b3b3b; }
         .btn-reader-strip.is-active { background: #5b26ed !important; color: #fff !important; }
-        .queue-privacy-btn.is-active { background: #ed2553 !important; color: #fff !important; }
+        .queue-privacy-btn.is-active { background: var(--nf-accent, #ed2553) !important; color: #fff !important; }
         .nf-search-chips-bar {
             display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
             max-width: 1180px; margin: 6px auto 8px; padding: 6px 12px;
@@ -2971,7 +3049,7 @@
             box-shadow: 0 4px 12px rgba(0,0,0,0.45);
         }
         .nf-back-to-top.is-visible { display: inline-flex; }
-        .nf-back-to-top:hover { background: #ed2553; border-color: #ed2553; }
+        .nf-back-to-top:hover { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); }
         .nf-reader-auto-wrap { display: inline-flex; align-items: center; gap: 4px; margin-right: 5px; }
         .btn-reader-auto.is-playing { background: #166534 !important; color: #fff !important; }
         .nf-reader-auto-sec {
@@ -3236,6 +3314,7 @@
             }
         }
 
+        nfHaptic(12);
         saveQueue(sid);
     }
 
@@ -3572,6 +3651,8 @@
                     <div class="nf-hist-search-wrap"><input type="search" class="nf-hist-search" placeholder="Search history by title, ID, or note..." autocomplete="off"></div>
                     <div class="nf-modal-body" id="nf-hist-body"></div>
                     <div class="nf-modal-footer">
+                        <button type="button" class="nf-btn" id="nf-hist-exp-md" title="Download history as Markdown"><i class="fa fa-file-alt"></i> MD</button>
+                        <button type="button" class="nf-btn" id="nf-hist-exp-csv" title="Download history as CSV"><i class="fa fa-table"></i> CSV</button>
                         <button type="button" class="nf-btn" id="nf-hist-clear">Clear History</button>
                         <button type="button" class="nf-btn nf-btn-primary" id="nf-hist-close">Close</button>
                     </div>
@@ -3611,6 +3692,33 @@
             overlay.querySelector('.nf-modal-close').onclick = closeHist;
             overlay.querySelector('#nf-hist-close').onclick = closeHist;
             overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeHist(); });
+            const dlFile = (filename, mime, content) => {
+                const blob = new Blob([content], { type: mime });
+                const u = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = u;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(u), 1000);
+            };
+            overlay.querySelector('#nf-hist-exp-md').onclick = () => {
+                if (!readHistoryList.length) { showToast('History is empty'); return; }
+                const md = '# NHentai Flow Reading History\n\n' + readHistoryList.map(it => {
+                    const stars = getGalleryRating(it.id);
+                    return `- [${it.title || `#${it.id}`}](${location.origin}/g/${it.id}/) (#${it.id}, p.${it.page || 1}${stars ? `, ★${stars}` : ''})`;
+                }).join('\n');
+                dlFile('nh-flow-history.md', 'text/markdown', md);
+            };
+            overlay.querySelector('#nf-hist-exp-csv').onclick = () => {
+                if (!readHistoryList.length) { showToast('History is empty'); return; }
+                const escCsv = s => `"${String(s || '').replace(/"/g, '""')}"`;
+                const rows = ['id,title,page,total,rating,url'].concat(readHistoryList.map(it =>
+                    [it.id, escCsv(it.title), it.page || 1, it.total || 0, getGalleryRating(it.id), `${location.origin}/g/${it.id}/`].join(',')
+                ));
+                dlFile('nh-flow-history.csv', 'text/csv', rows.join('\n'));
+            };
             overlay.querySelector('#nf-hist-clear').onclick = () => {
                 if (confirm('Clear your recently viewed reading history?')) {
                     readHistoryList = [];
@@ -3866,6 +3974,7 @@
                 </div>
                 <div class="nf-q-folder-row">
                     <select class="nf-q-folder-select" aria-label="Filter queue by folder"></select>
+                    <button type="button" class="nf-q-tag-pick" title="Pick a random queued gallery by tag or artist"><i class="fa fa-filter"></i> Tag Pick</button>
                 </div>
                 <div class="nf-q-status-row" role="group" aria-label="Filter queue by status"></div>
                 <ul class="queue-list"></ul>
@@ -4024,6 +4133,37 @@
                 const out = list.map(it => `${it.title || `#${it.id}`} — ${location.origin}/g/${it.id}/`).join('\n');
                 await copyToClipboard(out);
                 showToast(`Copied ${list.length} link${list.length === 1 ? '' : 's'}`);
+            };
+        }
+        const tagPickBtn = dock.querySelector('.nf-q-tag-pick');
+        if (tagPickBtn) {
+            tagPickBtn.onclick = () => {
+                if (!readingQueue.length) { showToast('Queue is empty'); return; }
+                const counts = new Map();
+                readingQueue.forEach(it => {
+                    const m = metaCache.get(String(it.id)) || metaStoreGet(String(it.id));
+                    if (!m || !Array.isArray(m.tags)) return;
+                    m.tags.forEach(t => {
+                        if (t && t.name && (t.type === 'tag' || t.type === 'artist' || t.type === 'parody')) {
+                            counts.set(t.name.toLowerCase(), (counts.get(t.name.toLowerCase()) || 0) + 1);
+                        }
+                    });
+                });
+                const topTags = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, c]) => `${n} (${c})`).join(', ');
+                const kw = window.prompt(`Enter tag, artist, or title keyword to roll from queue:${topTags ? `\nTop cached: ${topTags}` : ''}`);
+                if (!kw || !kw.trim()) return;
+                const needle = kw.trim().toLowerCase();
+                const matches = readingQueue.filter(it => {
+                    if (String(it.title || '').toLowerCase().includes(needle)) return true;
+                    const m = metaCache.get(String(it.id)) || metaStoreGet(String(it.id));
+                    return !!(m && Array.isArray(m.tags) && m.tags.some(t => t && t.name && String(t.name).toLowerCase().includes(needle)));
+                });
+                if (!matches.length) { showToast(`No queued gallery matches "${kw.trim()}"`); return; }
+                const pick = matches[Math.floor(Math.random() * matches.length)];
+                const prog = getReadProgress(pick.id);
+                const url = `/g/${pick.id}/${prog && prog.page > 1 ? prog.page : 1}/`;
+                if (settings.openInNewTab) openUrlInNewTab(url, true);
+                else window.location.assign(url);
             };
         }
         const bmBtn = dock.querySelector('.queue-bookmarks-btn');
@@ -4591,6 +4731,36 @@
                 }
             };
             rightGroup.appendChild(clearAllBtn);
+        }
+
+        if (readingQueue.length > 1) {
+            const dedupeBtn = document.createElement('button');
+            dedupeBtn.className = 'btn-q-tool nf-q-dedupe-btn';
+            dedupeBtn.style.marginLeft = '8px';
+            dedupeBtn.textContent = 'Find Similar';
+            dedupeBtn.title = 'Find potential duplicate translations/re-uploads in your queue';
+            dedupeBtn.onclick = () => {
+                const tokenList = readingQueue.map(it => ({ item: it, tokens: getTitleTokens(it.id, it.title || '') }));
+                const dupes = [];
+                for (let i = 0; i < tokenList.length; i++) {
+                    if (tokenList[i].tokens.size < 2) continue;
+                    for (let j = i + 1; j < tokenList.length; j++) {
+                        if (areTokenSetsSimilar(tokenList[i].tokens, tokenList[j].tokens)) {
+                            dupes.push([tokenList[i].item, tokenList[j].item]);
+                        }
+                    }
+                }
+                if (!dupes.length) { showToast('No similar/duplicate titles found in queue'); return; }
+                const summary = dupes.slice(0, 6).map(([a, b]) => `• #${a.id} "${(a.title || '').slice(0, 35)}" ≈ #${b.id} "${(b.title || '').slice(0, 35)}"`).join('\n');
+                if (confirm(`Found ${dupes.length} similar pair(s):\n${summary}\n\nRemove the newer duplicate(s) from queue?`)) {
+                    const toRemove = new Set(dupes.map(([, b]) => String(b.id)));
+                    readingQueue = readingQueue.filter(it => !toRemove.has(String(it.id)));
+                    saveQueue();
+                    renderQueuePage();
+                    showToast(`Removed ${toRemove.size} duplicate(s)`);
+                }
+            };
+            rightGroup.appendChild(dedupeBtn);
         }
 
         const histPageBtn = document.createElement('button');
@@ -6903,7 +7073,7 @@
                 const isRtl = settings.readerTapDirection === 'rtl';
                 const goNext = isRtl ? (dir === 'left') : (dir === 'right');
                 const btn = document.querySelector(goNext ? SEL.readerNext : SEL.readerPrev);
-                if (btn) btn.click();
+                if (btn) { nfHaptic(10); btn.click(); }
             };
 
             imageContainer.addEventListener('click', (e) => {
@@ -6985,6 +7155,15 @@
                 const dy = endY - rTouch.y;
                 const dt = performance.now() - rTouch.t;
                 rTouch = null;
+
+                if (settings.readerSwipeDownExit && dt < 550 && window.scrollY <= 6 && dy > 90 && Math.abs(dx) < 42) {
+                    const gm = window.location.pathname.match(/^\/g\/(\d+)\/\d+\/?$/);
+                    if (gm) {
+                        suppressReaderClickUntil = performance.now() + 400;
+                        window.location.assign(`/g/${gm[1]}/`);
+                        return;
+                    }
+                }
 
                 if (dt < 650 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
                     suppressReaderClickUntil = performance.now() + 400;
@@ -7238,6 +7417,54 @@
             syncReaderBookmarkButtons();
         }
 
+        if (!containerRight.querySelector('.btn-reader-filmstrip')) {
+            const fsStripBtn = document.createElement('button');
+            fsStripBtn.type = 'button';
+            fsStripBtn.className = 'btn btn-unstyled btn-reader-filmstrip';
+            fsStripBtn.title = 'Toggle visual page thumbnail strip';
+            fsStripBtn.style.marginRight = '5px';
+            fsStripBtn.innerHTML = '<i class="fa fa-th-large"></i> Pages';
+            fsStripBtn.onclick = async () => {
+                let strip = bottomToolbar.querySelector('#nf-reader-filmstrip');
+                if (strip && strip.classList.contains('is-open')) {
+                    strip.classList.remove('is-open');
+                    fsStripBtn.classList.remove('is-active');
+                    return;
+                }
+                const m = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)\/?$/);
+                if (!m) return;
+                const [, gid, pageStr] = m;
+                const curPage = parseInt(pageStr, 10) || 1;
+                if (!strip) {
+                    strip = document.createElement('div');
+                    strip.id = 'nf-reader-filmstrip';
+                    bottomToolbar.appendChild(strip);
+                }
+                strip.classList.add('is-open');
+                fsStripBtn.classList.add('is-active');
+                if (strip.dataset.gid !== gid) {
+                    strip.innerHTML = '<span style="color:#aaa;font-size:12px;padding:8px;">Loading thumbnails...</span>';
+                    const meta = await getMeta(gid, false, { wait: true });
+                    if (!strip.isConnected || !meta || !Array.isArray(meta.pagesData)) return;
+                    strip.dataset.gid = gid;
+                    strip.innerHTML = meta.pagesData.map((_pd, i) => {
+                        const pg = i + 1;
+                        const media = pageMediaSrc(meta, pg);
+                        const src = media?.src || '';
+                        const fb = (media?.origSrc && media.origSrc !== src) ? ` data-fb="${escHtml(media.origSrc)}"` : '';
+                        return `<a href="/g/${escHtml(gid)}/${pg}/" class="nf-fs-thumb${pg === curPage ? ' is-current' : ''}">${src ? `<img src="${escHtml(src)}"${fb} loading="lazy" decoding="async">` : ''}<span>${pg}</span></a>`;
+                    }).join('');
+                    strip.querySelectorAll('img[data-fb]').forEach(im => {
+                        im.addEventListener('error', () => {
+                            if (im.dataset.fb && im.src !== im.dataset.fb) im.src = im.dataset.fb;
+                        }, { once: true });
+                    });
+                }
+                strip.querySelector('.nf-fs-thumb.is-current')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+            };
+            containerRight.insertBefore(fsStripBtn, containerRight.firstChild);
+        }
+
         if (!containerRight.querySelector('.btn-reader-cache-all')) {
             const cacheBtn = document.createElement('button');
             cacheBtn.type = 'button';
@@ -7456,7 +7683,7 @@
         prompt.innerHTML = `
             <div class="nf-rep-head">
                 <div>
-                    <div class="nf-rep-title"><i class="fa fa-flag-checkered" style="color:#ed2553;"></i> Final Page (${page}/${total})</div>
+                    <div class="nf-rep-title"><i class="fa fa-flag-checkered" style="color:var(--nf-accent, #ed2553);"></i> Final Page (${page}/${total})</div>
                     ${nextQueueItem ? `<div class="nf-rep-sub">Up next: ${escHtml(nextQueueItem.title)}</div>` : ''}
                 </div>
                 <button type="button" class="nf-rep-close" title="Dismiss (Esc)" aria-label="Dismiss"><i class="fa fa-times"></i></button>
@@ -9610,6 +9837,25 @@
             { icon: 'fa-fire', label: 'Streak', value: `${fmtNum(streak)}d`, sub: streak === 1 ? '1 day active' : `${fmtNum(streak)} days active` }
         ];
         const noteCount = Object.values(galleryNotesMap).filter(v => v && typeof v.note === 'string' && v.note.trim()).length;
+        const topEntityCounts = new Map();
+        const seenStatIds = new Set();
+        const addStatMeta = (id) => {
+            const sid = String(id || '');
+            if (!sid || seenStatIds.has(sid)) return;
+            seenStatIds.add(sid);
+            const m = metaCache.get(sid) || metaStoreGet(sid);
+            if (!m || !Array.isArray(m.tags)) return;
+            m.tags.forEach(t => {
+                if (t && t.name && (t.type === 'artist' || t.type === 'parody' || (t.type === 'tag' && !IGNORE_DISCOVER_TAGS.has(t.name)))) {
+                    const key = `${t.type}:${t.name}`;
+                    topEntityCounts.set(key, { type: t.type, name: t.name, count: (topEntityCounts.get(key)?.count || 0) + 1 });
+                }
+            });
+        };
+        readHistoryList.slice(0, 80).forEach(h => addStatMeta(h.id));
+        favCache.forEach(fid => addStatMeta(fid));
+        const topStatsTags = [...topEntityCounts.values()].sort((a, b) => b.count - a.count).slice(0, 10);
+
         const details = [
             { icon: 'fa-heart', label: 'Favorites', value: fmtNum(favCache.size) },
             { icon: 'fa-clock', label: 'Queue', value: fmtNum(readingQueue.length) },
@@ -9678,6 +9924,7 @@
                                 <div class="nf-stat-value" style="font-size:18px">${item.value}</div>
                             </div>`).join('')}
                     </div>
+                    ${topStatsTags.length ? `<div style="margin-top:12px;"><div style="font-size:12px;font-weight:800;color:#bbb;text-transform:uppercase;">Top Cached Artists & Tags</div><div class="nf-stats-tags">${topStatsTags.map(t => `<a class="nf-stats-tag-chip" href="/search/?q=${encodeURIComponent(`${t.type}:"${t.name}"`)}">${escHtml(t.name)} <span style="color:#888;">(${t.count})</span></a>`).join('')}</div></div>` : ''}
                     <p class="nf-stats-note">
                         Everything is stored locally in this browser. Use Export to keep a backup before clearing site data.
                         ${(!lastExportAt && (readingQueue.length || favCache.size || readHistoryList.length || noteCount))
@@ -10350,6 +10597,14 @@
             ['showSimilarBadge', 'Flag similar already-read galleries', 'Show a Similar badge on cards matching titles you have already read.'],
             ['privacyBlur', 'Privacy thumbnail & reader blur', 'Blur covers and reader pages until you hover or tap them.'],
             ['directResumeOnTap', 'Direct resume on card tap', 'Tapping an in-progress gallery card jumps straight to your saved page.'],
+            { select: 'accentTheme', name: 'Flow accent color theme', desc: 'Customize the highlight color used across Flow controls.', options: [
+                ['pink', 'Crimson Pink (Default)'],
+                ['purple', 'Royal Purple'],
+                ['cyan', 'Electric Cyan'],
+                ['emerald', 'Emerald Green'],
+                ['amber', 'Warm Amber']
+            ]},
+            ['enableHaptics', 'Mobile haptic vibration', 'Subtle vibration feedback on page flips, bookmarks, and queue actions.'],
             ['autoPageCount', 'Auto-load page counts', 'Fetch page counts before you tap a card. Off loads them only after the reveal tap.'],
             ['enableContextMenu', 'Context menu', 'Right-click (or long-press on touch) a card for quick actions.'],
             ['touchPreview', 'Touch preview', 'On touch screens, tap a card to reveal controls and swipe horizontally to flip pages.']
@@ -10383,6 +10638,8 @@
                 ['soft-contrast', 'Soft Contrast']
             ]},
             { range: 'readerTapZonePct', name: 'Reader left/right tap-zone width', desc: 'Percentage of screen edge that flips pages when tapped.', fmt: v => `${v}%` },
+            { range: 'readerMaxWidthPct', name: 'Reader max image width', desc: 'Limit maximum reader image width on wide/tablet screens.', fmt: v => `${v}%` },
+            ['readerSwipeDownExit', 'Swipe down at top to exit reader', 'Swipe down from the top of a reader page to return to the gallery overview.'],
             ['enableReaderWakeLock', 'Keep screen awake while reading', 'Prevent your phone screen from dimming or locking on reader pages.'],
             { range: 'readerBrightness', name: 'Reader screen brightness', desc: 'Dim white manga pages below your device minimum brightness at night.', fmt: v => `${v}%` }
         ]},
@@ -10399,6 +10656,8 @@
             ['enableInlineLoadMore', 'Inline Load Next Page button', 'Append the next page of cards inline on listing and search pages without reloading.'],
             { text: 'defaultSearchSuffix', name: 'Default search suffix', desc: 'Automatically append these terms whenever submitting from the search bar.', placeholder: 'e.g. english -gore' },
             ['enableBackupReminder', 'Periodic backup reminder', 'Remind you every 14 days to export a Flow backup.'],
+            { range: 'globalMinPages', name: 'Global minimum page count filter', desc: 'Dim cards on all grids with fewer pages than this (0 = off).', fmt: v => v ? `${v}p` : 'Off' },
+            { range: 'globalMaxPages', name: 'Global maximum page count filter', desc: 'Dim cards on all grids with more pages than this (0 = off).', fmt: v => v ? `${v}p` : 'Off' },
             ['enableTagSelect', 'Tag Select', 'Build a search by clicking tags on a gallery page.'],
             ['enableSavedSearch', 'Saved searches', 'Keep favorite searches one click away under the search bar.'],
             ['enableBlacklist', 'Card blacklist filter', 'Dim or hide gallery cards matching blocked words or tags (supports artist:name, tag:name, title:word).'],
@@ -10803,7 +11062,7 @@
         syncReaderWakeLock();
         lastRestoredScrollKey = '';
         document.querySelectorAll('.reader-bar.nf-reader-tools-open').forEach(el => el.classList.remove('nf-reader-tools-open'));
-        document.querySelectorAll('.btn-next-queue, .btn-random-fav, .btn-copy-page-link, .nf-reader-jump, .btn-reader-fit, .btn-reader-strip, .btn-reader-autoscroll, .btn-reader-spread, .btn-reader-bookmark, .btn-reader-cache-all, .nf-reader-auto-wrap, .nf-reader-menu-toggle, .btn-tag-selector, .btn-tag-search, .btn-tag-blacklist, .btn-resume-read, .btn-queue-add, #nf-reader-end-prompt').forEach(el => el.remove());
+        document.querySelectorAll('.btn-next-queue, .btn-random-fav, .btn-copy-page-link, .nf-reader-jump, .btn-reader-fit, .btn-reader-strip, .btn-reader-autoscroll, .btn-reader-spread, .btn-reader-bookmark, .btn-reader-filmstrip, #nf-reader-filmstrip, .btn-reader-cache-all, .nf-reader-auto-wrap, .nf-reader-menu-toggle, .btn-tag-selector, .btn-tag-search, .btn-tag-blacklist, .btn-resume-read, .btn-queue-add, #nf-reader-end-prompt').forEach(el => el.remove());
         readerDirty = true;
         lastPreloadedReaderHref = '';
         if (document.body.classList.contains('nf-reader-theater')) setReaderTheater(false);
@@ -11081,6 +11340,77 @@
         } catch (_) {}
     }
 
+    function openShortcutsModal() {
+        document.getElementById('nf-shortcuts-modal')?.remove();
+        const overlay = document.createElement('div');
+        overlay.id = 'nf-shortcuts-modal';
+        overlay.className = 'nf-modal-overlay active';
+        const rows = [
+            ['/', 'Focus search bar'],
+            ['?', 'Open this shortcuts cheat sheet'],
+            ['Esc', 'Close modals, menus, or theater mode'],
+            ['← / → (Hover card)', 'Flip card preview pages'],
+            ['Q (Hover card)', 'Toggle card in Reading Queue'],
+            ['L (Hover card)', 'Copy card link to clipboard'],
+            ['T (Reader)', 'Toggle Fullscreen / Theater mode'],
+            ['Z (Reader)', 'Cycle image fit mode'],
+            ['C (Reader)', 'Copy current page link']
+        ];
+        overlay.innerHTML = `
+            <div class="nf-modal" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts" tabindex="-1">
+                <div class="nf-modal-header">
+                    <h2><i class="fa fa-keyboard"></i> Keyboard Shortcuts</h2>
+                    <button type="button" class="nf-modal-close" aria-label="Close"><i class="fa fa-times"></i></button>
+                </div>
+                <div class="nf-modal-body">
+                    ${rows.map(([k, d]) => `<div class="nf-shortcut-row"><span>${escHtml(d)}</span><kbd class="nf-kbd">${escHtml(k)}</kbd></div>`).join('')}
+                </div>
+            </div>`;
+        document.body.appendChild(overlay);
+        const prevScFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setBodyScrollLock('shortcuts-modal', true);
+        const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+        const release = trapFocus(overlay.querySelector('.nf-modal') || overlay);
+        const close = () => {
+            document.removeEventListener('keydown', onKey, true);
+            release();
+            setBodyScrollLock('shortcuts-modal', false);
+            overlay.remove();
+            if (prevScFocus?.isConnected) prevScFocus.focus({ preventScroll: true });
+        };
+        document.addEventListener('keydown', onKey, true);
+        overlay.querySelector('.nf-modal-close').onclick = close;
+        overlay.onclick = (e) => { if (e.target === overlay) close(); };
+    }
+
+    function initSaveTaxonomyButton() {
+        document.querySelectorAll('.nf-save-taxonomy-btn').forEach(b => b.remove());
+        const m = window.location.pathname.match(/^\/(tag|artist|group|parody|character)\/([^/]+)\/?$/);
+        if (!m || !settings.enableSavedSearch) return;
+        const h1 = document.querySelector('#content h1, #content h2');
+        if (!h1) return;
+        const type = m[1];
+        const slugName = decodeURIComponent(m[2]).replace(/-/g, ' ');
+        const term = `${type}:"${slugName}"`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'nf-save-taxonomy-btn';
+        btn.innerHTML = '<i class="fa fa-bookmark"></i> Save Search';
+        btn.onclick = () => {
+            const data = readJSON('nhentai_search_flow', { saved: [] });
+            if (!Array.isArray(data.saved)) data.saved = [];
+            if (data.saved.includes(term)) { showToast('Already in Saved Searches'); return; }
+            data.saved.push(term);
+            try {
+                const serialized = JSON.stringify(data);
+                localStorage.setItem('nhentai_search_flow', serialized);
+                window.dispatchEvent(new StorageEvent('storage', { key: 'nhentai_search_flow', newValue: serialized }));
+            } catch (e) { reportStorageError('saved searches', e); }
+            showToast(`Saved: ${term}`);
+        };
+        h1.appendChild(btn);
+    }
+
     function runRouteInit() {
         captureNativePagination();
         syncQueueView();
@@ -11090,6 +11420,7 @@
         initSearchQueryChips();
         initListingEnhancements();
         initInlineLoadMore();
+        initSaveTaxonomyButton();
         checkPeriodicBackupReminder();
         if (window.location.pathname === '/') initPopularShortcut();
     }
@@ -11193,10 +11524,11 @@
                 const needSpread = !document.querySelector('.btn-reader-spread');
                 const needBm = !document.querySelector('.btn-reader-bookmark');
                 const needCacheAll = !document.querySelector('.btn-reader-cache-all');
+                const needFilmstrip = !document.querySelector('.btn-reader-filmstrip');
                 const needAuto = !document.querySelector('.nf-reader-auto-wrap');
                 const needToolsBtn = !document.querySelector('.nf-reader-menu-toggle');
                 const needRandomFav = !!document.querySelector(SEL.favoritesLink) && !document.querySelector('.btn-random-fav');
-                if (readerDirty || needRandomFav || needNextQueue || needCopyLink || needJump || needFit || needStrip || needAutoScroll || needSpread || needBm || needCacheAll || needAuto || needToolsBtn || (ic && !ic.dataset.readerInit)) initReaderMode();
+                if (readerDirty || needRandomFav || needNextQueue || needCopyLink || needJump || needFit || needStrip || needAutoScroll || needSpread || needBm || needFilmstrip || needCacheAll || needAuto || needToolsBtn || (ic && !ic.dataset.readerInit)) initReaderMode();
             } else if (/^\/g\/\d+\/?$/.test(window.location.pathname) && getGalleryButtonsContainer()) {
                 const gid = window.location.pathname.match(/^\/g\/(\d+)/)?.[1];
                 const prog = settings.enableReadProgress && gid ? getReadProgress(gid) : null;
@@ -11377,7 +11709,13 @@
                 if (!settings.enableQueue) return;
                 const btn = hoveredGallery.querySelector('.queue-trigger');
                 if (btn) btn.click();
+            } else if (e.key === 'l' || e.key === 'L') {
+                const href = hoveredGallery.querySelector(SEL.cover)?.href;
+                if (href) { copyToClipboard(href); showToast('Link copied'); }
             }
+        } else if (e.key === '?') {
+            e.preventDefault();
+            openShortcutsModal();
         }
     });
 
