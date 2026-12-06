@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NHentai Flow
 // @namespace    NEnhanced
-// @version      3.2.0-Mobile
+// @version      3.3.0-Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -391,16 +391,6 @@
         }
         recordReadHistory(sid, pg, knownTotal, title, coverUrl);
         if (typeof updateAllMarkers === 'function') updateAllMarkers(sid);
-    }
-
-    function clearReadProgress(id) {
-        const sid = String(id);
-        if (sid in readProgressMap) {
-            delete readProgressMap[sid];
-            saveReadProgressMap();
-            bumpContinueShelfVersion();
-            if (typeof updateAllMarkers === 'function') updateAllMarkers(sid);
-        }
     }
 
     function getKnownGalleryInfo(id) {
@@ -928,6 +918,46 @@
         sort: 'default'
     };
 
+    function detectCardLanguage(card, meta) {
+        if (!card) return '';
+        const rawTags = String(card.dataset.tags || '');
+        if (rawTags) {
+            const tt = rawTags.split(/\s+/);
+            if (tt.includes('12227')) return 'EN';
+            if (tt.includes('6346')) return 'JP';
+            if (tt.includes('29963')) return 'CN';
+        }
+        if (meta && Array.isArray(meta.tags)) {
+            const lt = meta.tags.find(t => t && t.type === 'language' && t.name !== 'translated');
+            const lname = String(lt?.name || '').toLowerCase();
+            if (lname === 'english') return 'EN';
+            if (lname === 'japanese') return 'JP';
+            if (lname === 'chinese') return 'CN';
+            if (lname === 'korean') return 'KR';
+        }
+        const flagEls = card.querySelectorAll('img, svg, [class*="flag"], [class*="lang"]');
+        for (let i = 0; i < flagEls.length; i++) {
+            const el = flagEls[i];
+            if (el.closest('.nf-lang-badge, .inline-preview-ui')) continue;
+            const cls = typeof el.className === 'string' ? el.className : (el.className?.baseVal || '');
+            const useEl = el.tagName === 'SVG' || el.tagName === 'svg' ? el.querySelector('use') : null;
+            const useHref = useEl ? (useEl.getAttribute('href') || useEl.getAttribute('xlink:href') || '') : '';
+            const hint = `${el.getAttribute('alt') || ''} ${el.getAttribute('title') || ''} ${el.getAttribute('aria-label') || ''} ${el.getAttribute('src') || ''} ${el.getAttribute('data-src') || ''} ${useHref} ${cls}`.toLowerCase();
+            if (!hint.trim()) continue;
+            if (/\b(english|gb|uk)\b|flag-gb|fi-gb|\/(?:gb|en)\.(?:svg|png|webp)/.test(hint)) return 'EN';
+            if (/\b(japanese|japan)\b|flag-jp|fi-jp|\/(?:jp|ja)\.(?:svg|png|webp)/.test(hint)) return 'JP';
+            if (/\b(chinese|china)\b|flag-cn|fi-cn|\/(?:cn|zh)\.(?:svg|png|webp)/.test(hint)) return 'CN';
+            if (/\b(korean|korea)\b|flag-kr|fi-kr|\/(?:kr|ko)\.(?:svg|png|webp)/.test(hint)) return 'KR';
+        }
+        const cap = card.querySelector(SEL.caption)?.textContent || '';
+        if (/\[english\]|\benglish\b/i.test(cap)) return 'EN';
+        if (/\[chinese\]|\[中文\]|\[漢化\]|\[汉化\]/i.test(cap)) return 'CN';
+        if (/\[japanese\]|\[日本語\]/i.test(cap)) return 'JP';
+        if (/\[korean\]|\[한국어\]/i.test(cap)) return 'KR';
+        const existingBadge = card.querySelector('.nf-lang-badge')?.textContent || '';
+        return existingBadge;
+    }
+
     function applyGridQuickFilter() {
         const bar = document.getElementById('nf-grid-filter-bar');
         const cards = document.querySelectorAll(`#content ${SEL.gallery}`);
@@ -942,6 +972,8 @@
         const hasMax = Number.isFinite(maxP) && maxP > 0;
         const sortMode = gridFilterState.sort || 'default';
         const isFiltering = !!(kw || status !== 'all' || lang !== 'all' || hasMin || hasMax);
+        const toggleBtn = document.querySelector('.nf-gf-toggle-btn');
+        if (toggleBtn) toggleBtn.classList.toggle('has-active', isFiltering || sortMode !== 'default');
 
         const byContainer = new Map();
         let visibleCount = 0;
@@ -962,7 +994,10 @@
                 visibleCount++;
                 return;
             }
-            const id = card.dataset.gid || card.querySelector(SEL.cover)?.href?.match(/\/g\/(\d+)/)?.[1] || '';
+            const id = card.dataset.gid
+                || card.querySelector(SEL.cover)?.getAttribute('href')?.match(/\/g\/(\d+)/)?.[1]
+                || card.querySelector(SEL.galleryLink)?.getAttribute('href')?.match(/\/g\/(\d+)/)?.[1]
+                || '';
             const caption = (card.querySelector(SEL.caption)?.textContent || '').toLowerCase();
             const meta = id ? (metaCache.get(id) || metaStoreGet(id)) : null;
             const tagsText = meta && Array.isArray(meta.tags) ? meta.tags.map(t => t.name).join(' ').toLowerCase() : '';
@@ -984,8 +1019,8 @@
                 else if (status === 'known' && !getCachedPageCount(id)) match = false;
             }
             if (match && lang !== 'all') {
-                const badgeText = card.querySelector('.nf-lang-badge')?.textContent || '';
-                if (badgeText !== lang) match = false;
+                const detectedLang = detectCardLanguage(card, meta);
+                if (detectedLang !== lang) match = false;
             }
             if (match && (hasMin || hasMax)) {
                 const pages = getCachedPageCount(id);
@@ -1022,8 +1057,8 @@
             } else if (sortMode === 'unread') {
                 sorted.sort((a, b) => {
                     const idA = getCardId(a), idB = getCardId(b);
-                    const visA = (idA && (readHistorySet.has(idA) || !!getReadProgress(idA))) ? 1 : 0;
-                    const visB = (idB && (readHistorySet.has(idB) || !!getReadProgress(idB))) ? 1 : 0;
+                    const visA = (idA && (readHistoryIdSet.has(idA) || !!getReadProgress(idA))) ? 1 : 0;
+                    const visB = (idB && (readHistoryIdSet.has(idB) || !!getReadProgress(idB))) ? 1 : 0;
                     if (visA !== visB) return visA - visB;
                     return Number(a.dataset.nfOrigIdx) - Number(b.dataset.nfOrigIdx);
                 });
@@ -1032,9 +1067,11 @@
             }
             const changed = sorted.some((c, idx) => c !== arr[idx]);
             if (changed) {
+                const anchor = arr[arr.length - 1]?.nextSibling || null;
                 const frag = document.createDocumentFragment();
                 sorted.forEach(c => frag.appendChild(c));
-                parent.appendChild(frag);
+                if (anchor && anchor.parentNode === parent) parent.insertBefore(frag, anchor);
+                else parent.appendChild(frag);
             }
             if (sortMode === 'default') delete parent.dataset.nfSorted;
             else parent.dataset.nfSorted = '1';
@@ -1049,20 +1086,36 @@
         }
     }
 
+    let gfGlobalsBound = false;
     function initGridQuickFilterBar() {
+        const existingDock = document.getElementById('nf-gf-dock');
         const existing = document.getElementById('nf-grid-filter-bar');
         const shouldShow = settings.enableGridQuickFilter && !isReader && !isQueueView() && !/^\/g\/\d+/.test(window.location.pathname);
         if (!shouldShow) {
-            if (existing) existing.remove();
+            if (existingDock) existingDock.remove();
+            else if (existing) existing.remove();
             document.querySelectorAll('.gallery.nf-gf-hidden').forEach(c => c.classList.remove('nf-gf-hidden'));
             return;
         }
         const firstContainer = document.querySelector('#content .index-container:not(.index-popular)');
-        if (!firstContainer || !firstContainer.parentNode) return;
-        if (existing && existing.isConnected) {
+        if (!firstContainer) return;
+        if (existingDock && existingDock.isConnected && existing && existing.isConnected) {
             applyGridQuickFilter();
             return;
         }
+
+        const dock = existingDock || document.createElement('div');
+        if (existingDock) dock.innerHTML = '';
+        dock.id = 'nf-gf-dock';
+        dock.className = 'nf-gf-dock';
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'nf-gf-toggle-btn';
+        toggleBtn.title = 'Quick Filter & Sort';
+        toggleBtn.setAttribute('aria-label', 'Toggle Quick Filter');
+        toggleBtn.setAttribute('aria-expanded', 'false');
+        toggleBtn.innerHTML = '<i class="fa fa-filter"></i>';
 
         const bar = document.createElement('div');
         bar.id = 'nf-grid-filter-bar';
@@ -1100,7 +1153,41 @@
                 <span class="nf-gf-count"></span>
             </div>
         `;
-        firstContainer.parentNode.insertBefore(bar, firstContainer);
+        dock.replaceChildren(bar, toggleBtn);
+        document.body.appendChild(dock);
+
+        const setGfOpen = (open) => {
+            bar.classList.toggle('is-open', !!open);
+            toggleBtn.classList.toggle('is-open', !!open);
+            toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        };
+        toggleBtn.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setGfOpen(!bar.classList.contains('is-open'));
+        };
+        if (!gfGlobalsBound) {
+            gfGlobalsBound = true;
+            document.addEventListener('click', (e) => {
+                const d = document.getElementById('nf-gf-dock');
+                const b = document.getElementById('nf-grid-filter-bar');
+                const t = document.querySelector('.nf-gf-toggle-btn');
+                if (!d || !b || !b.classList.contains('is-open')) return;
+                const el = e.target instanceof Element ? e.target : null;
+                if (el && d.contains(el)) return;
+                b.classList.remove('is-open');
+                if (t) { t.classList.remove('is-open'); t.setAttribute('aria-expanded', 'false'); }
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key !== 'Escape') return;
+                const b = document.getElementById('nf-grid-filter-bar');
+                const t = document.querySelector('.nf-gf-toggle-btn');
+                if (b && b.classList.contains('is-open')) {
+                    b.classList.remove('is-open');
+                    if (t) { t.classList.remove('is-open'); t.setAttribute('aria-expanded', 'false'); }
+                }
+            });
+        }
 
         let gridFilterTimer = null;
         const scheduleGridFilter = () => {
@@ -2447,12 +2534,28 @@
         .ss-group-header.to-delete { background: #251818; opacity: .7; text-decoration: line-through; }
         .ss-group-header.drag-over { border: 2px solid var(--nf-accent, #ed2553) !important; }
 
-        /* --- GRID INSTANT QUICK-FILTER BAR --- */
-        .nf-grid-filter-bar {
-            display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-            max-width: 1180px; margin: 8px auto 12px; padding: 8px 12px; contain: layout style;
-            background: #1b1b1b; border: 1px solid #2b2b2b; border-radius: 6px;
+        /* --- GRID INSTANT QUICK-FILTER DOCK (BOTTOM-LEFT CORNER) --- */
+        .nf-gf-dock { position: fixed; bottom: 0; left: 0; z-index: 160; pointer-events: none; }
+        .nf-gf-toggle-btn {
+            pointer-events: auto; display: inline-flex; align-items: center; justify-content: center;
+            background: #1a1a1a; color: #d9d9d9; border: 0; cursor: pointer;
+            font-size: 19px; border-radius: 0 8px 0 0; min-width: 54px; min-height: 46px;
+            padding: .7em; padding-bottom: calc(.7em + var(--nf-sab)); padding-left: calc(.7em + var(--nf-sal));
+            box-shadow: 0 -2px 10px rgba(0,0,0,0.45);
         }
+        .nf-gf-toggle-btn.is-open { background: #2e2e2e; color: #fff; }
+        .nf-gf-toggle-btn.has-active { color: var(--nf-accent, #ed2553); }
+        .nf-grid-filter-bar {
+            pointer-events: auto; display: none; flex-direction: column; align-items: stretch; gap: 8px;
+            position: fixed; bottom: calc(52px + var(--nf-sab)); left: calc(8px + var(--nf-sal));
+            right: calc(8px + var(--nf-sar)); max-width: 540px; max-height: min(65dvh, 440px); overflow-y: auto;
+            padding: 10px 12px; contain: layout style; z-index: 162;
+            background: #1f1f1f; color: #eaeaea; border: 1px solid #353535; border-radius: 8px;
+            box-shadow: 0 8px 28px rgba(0,0,0,0.75);
+        }
+        .nf-grid-filter-bar *, .nf-grid-filter-bar input, .nf-grid-filter-bar select, .nf-grid-filter-bar button { color: inherit; }
+        .nf-grid-filter-bar option { background: #1f1f1f; color: #eaeaea; }
+        .nf-grid-filter-bar.is-open { display: flex; }
         .nf-grid-filter-input-wrap { position: relative; flex: 1 1 200px; min-width: 170px; display: flex; align-items: center; }
         .nf-grid-filter-input-wrap i { position: absolute; left: 10px; color: #777; font-size: 12px; pointer-events: none; }
         .nf-grid-filter-input {
@@ -2486,9 +2589,9 @@
         .nf-gf-count { font-size: 11px; color: #8c8c8c; font-weight: 600; white-space: nowrap; }
         .gallery.nf-gf-hidden { display: none !important; }
         @media (max-width: 600px) {
-            .nf-grid-filter-bar { margin: 6px 8px 10px; padding: 8px; }
-            .nf-grid-filter-input { font-size: 16px; height: 36px; }
-            .nf-gf-pages { font-size: 16px; height: 34px; width: 72px; }
+            .nf-grid-filter-bar { padding: 10px; }
+            .nf-grid-filter-input { font-size: 16px; height: 38px; }
+            .nf-gf-pages { font-size: 16px; height: 36px; width: 72px; }
         }
 
         /* --- CONTINUE READING SHELF --- */
@@ -2708,11 +2811,10 @@
             .q-discover { min-width: 120px !important; }
             #nf-qp-filter { height: 44px; font-size: 16px; }
 
-            .nf-grid-filter-bar { position: sticky; top: 0; z-index: 120; }
             .nf-grid-filter-input-wrap { flex: 1 1 100%; }
-            .nf-grid-filter-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%; }
-            .nf-gf-chip, .nf-gf-reset { flex: none; min-height: 44px; padding: 8px 12px; }
-            .nf-gf-pages, .nf-gf-sort, .nf-gf-lang { flex: none; min-height: 44px; height: 44px; }
+            .nf-grid-filter-chips { flex-wrap: wrap; width: 100%; }
+            .nf-gf-chip, .nf-gf-reset, .nf-gf-batch { flex: none; min-height: 38px; padding: 6px 10px; }
+            .nf-gf-pages, .nf-gf-sort, .nf-gf-lang { flex: none; min-height: 38px; height: 38px; }
             .nf-grid-filter-clear { width: 44px; height: 44px; right: 0; }
             .nf-gf-count { flex: none; margin-left: auto; }
 
@@ -3042,7 +3144,7 @@
         .nf-sq-del { background: transparent; border: 0; color: #999; cursor: pointer; font-size: 12px; padding: 0 2px; line-height: 1; }
         .nf-sq-del:hover { color: #fff; }
         .nf-back-to-top {
-            position: fixed; left: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+            position: fixed; left: 12px; bottom: calc(58px + env(safe-area-inset-bottom, 0px));
             z-index: 154; width: 42px; height: 42px; border-radius: 50%; border: 1px solid #444;
             background: rgba(26, 26, 26, 0.92); color: #fff; font-size: 15px;
             display: none; align-items: center; justify-content: center; cursor: pointer;
@@ -6036,29 +6138,8 @@
                 }
             }
             if (settings.showLanguageBadge) {
-                let langCode = '', langCls = '';
-                const rawTags = String(gallery.dataset.tags || '');
-                if (rawTags) {
-                    const tt = rawTags.split(/\s+/);
-                    if (tt.includes('12227')) { langCode = 'EN'; langCls = 'lang-en'; }
-                    else if (tt.includes('6346')) { langCode = 'JP'; langCls = 'lang-jp'; }
-                    else if (tt.includes('29963')) { langCode = 'CN'; langCls = 'lang-cn'; }
-                }
-                if (!langCode && meta && Array.isArray(meta.tags)) {
-                    const lt = meta.tags.find(t => t && t.type === 'language' && t.name !== 'translated');
-                    const lname = String(lt?.name || '').toLowerCase();
-                    if (lname === 'english') { langCode = 'EN'; langCls = 'lang-en'; }
-                    else if (lname === 'japanese') { langCode = 'JP'; langCls = 'lang-jp'; }
-                    else if (lname === 'chinese') { langCode = 'CN'; langCls = 'lang-cn'; }
-                    else if (lname === 'korean') { langCode = 'KR'; langCls = ''; }
-                }
-                if (!langCode) {
-                    const cap = gallery.querySelector(SEL.caption)?.textContent || '';
-                    if (/\[english\]|\benglish\b/i.test(cap)) { langCode = 'EN'; langCls = 'lang-en'; }
-                    else if (/\[chinese\]|\[中文\]|\[漢化\]|\[汉化\]/i.test(cap)) { langCode = 'CN'; langCls = 'lang-cn'; }
-                    else if (/\[japanese\]|\[日本語\]/i.test(cap)) { langCode = 'JP'; langCls = 'lang-jp'; }
-                    else if (/\[korean\]|\[한국어\]/i.test(cap)) { langCode = 'KR'; langCls = ''; }
-                }
+                const langCode = detectCardLanguage(gallery, meta);
+                const langCls = langCode === 'EN' ? 'lang-en' : (langCode === 'JP' ? 'lang-jp' : (langCode === 'CN' ? 'lang-cn' : ''));
                 if (langCode) {
                     langBadge.className = `nf-lang-badge ${langCls}`.trim();
                     if (langBadge.textContent !== langCode) langBadge.textContent = langCode;
@@ -6803,7 +6884,7 @@
         const startPage = parseInt(pageStr, 10) || 1;
         getMeta(gid, false, { wait: true }).then(meta => {
             if (!isReader || !settings.readerLongStrip || !imageContainer.isConnected) return;
-            if (window.location.pathname !== `/g/${gid}/${startPage}/`) return;
+            if (window.location.pathname.replace(/\/+$/, '') !== `/g/${gid}/${startPage}`) return;
             if (!meta || !Array.isArray(meta.pagesData) || meta.pagesData.length <= startPage) return;
             const total = meta.pagesData.length;
             const frag = document.createDocumentFragment();
@@ -6849,8 +6930,9 @@
                 mainImg.dataset.nfRetried = '1';
                 setTimeout(() => {
                     if (!mainImg.isConnected) return;
-                    const sep = mainImg.src.includes('?') ? '&' : '?';
-                    mainImg.src = `${mainImg.src.replace(/[?&]nf_retry=\d+/, '')}${sep}nf_retry=${Date.now()}`;
+                    const cleanSrc = mainImg.src.replace(/[?&]nf_retry=\d+/, '');
+                    const sep = cleanSrc.includes('?') ? '&' : '?';
+                    mainImg.src = `${cleanSrc}${sep}nf_retry=${Date.now()}`;
                 }, 600);
                 return;
             }
@@ -6862,8 +6944,9 @@
             retryBtn.onclick = (e) => {
                 e.stopPropagation();
                 retryBtn.remove();
-                const sep = mainImg.src.includes('?') ? '&' : '?';
-                mainImg.src = `${mainImg.src.replace(/[?&]nf_retry=\d+/, '')}${sep}nf_retry=${Date.now()}`;
+                const cleanSrc = mainImg.src.replace(/[?&]nf_retry=\d+/, '');
+                const sep = cleanSrc.includes('?') ? '&' : '?';
+                mainImg.src = `${cleanSrc}${sep}nf_retry=${Date.now()}`;
             };
             imageContainer.appendChild(retryBtn);
         });
@@ -6925,7 +7008,7 @@
         const curPage = parseInt(pageStr, 10) || 1;
         getMeta(gid, false, { wait: true }).then(meta => {
             if (!isReader || !settings.readerSpreadMode || settings.readerLongStrip || !imageContainer.isConnected) return;
-            if (window.location.pathname !== `/g/${gid}/${curPage}/`) return;
+            if (window.location.pathname.replace(/\/+$/, '') !== `/g/${gid}/${curPage}`) return;
             if (!meta || !Array.isArray(meta.pagesData) || curPage >= meta.pagesData.length) return;
             const pd = meta.pagesData[curPage];
             if (!pd?.path) return;
@@ -11027,7 +11110,7 @@
     // ==========================================================================
 
     let routerInstalled = false;
-    const OWN_UI_SELECTOR = '.queue-dock, .nf-dock-backdrop, .nf-modal-overlay, .nh-context-menu, .nh-cm-backdrop, .saved-search-extension, .nh-ss-quickrail, #nh-scroll-progress-wrap, .comments-scroll-btn, #nf-continue-shelf, #nf-grid-filter-bar';
+    const OWN_UI_SELECTOR = '.nf-gf-dock, .queue-dock, .nf-dock-backdrop, .nf-modal-overlay, .nh-context-menu, .nh-cm-backdrop, .saved-search-extension, .nh-ss-quickrail, #nh-scroll-progress-wrap, .comments-scroll-btn, #nf-continue-shelf, #nf-grid-filter-bar';
 
     const routeCleanups = new Set();
     function registerRouteCleanup(fn) {
@@ -11153,6 +11236,28 @@
         }
     }
 
+    function computeReadingStats() {
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const weekAgo = Date.now() - 7 * 86400000;
+        const todayIds = new Set();
+        const weekIds = new Set();
+        const addTs = (id, ts) => {
+            const sid = String(id || '');
+            const t = Number(ts) || 0;
+            if (!sid || !t) return;
+            if (t >= startOfToday) todayIds.add(sid);
+            if (t >= weekAgo) weekIds.add(sid);
+        };
+        Object.entries(readProgressMap).forEach(([id, prog]) => {
+            if (prog && prog.ts) addTs(id, prog.ts);
+        });
+        readHistoryList.forEach(h => {
+            if (h && h.id && h.ts) addTs(h.id, h.ts);
+        });
+        return { todayCount: todayIds.size, weekCount: weekIds.size };
+    }
+
     function checkReadingGoalToast() {
         const dailyGoal = Math.max(0, parseInt(settings.readingDailyGoal, 10) || 0);
         const weeklyGoal = Math.max(0, parseInt(settings.readingWeeklyGoal, 10) || 0);
@@ -11189,7 +11294,6 @@
             return;
         }
         const anchor = document.getElementById('nf-continue-shelf')
-            || document.getElementById('nf-grid-filter-bar')
             || document.querySelector('#content .index-container:not(.index-popular)');
         if (!anchor || !anchor.parentNode) return;
 
@@ -12023,7 +12127,9 @@
                         const gal = cardLink.closest(SEL.gallery);
                         const gid = gal?.dataset?.gid || cardLink.getAttribute('href')?.match(/\/g\/(\d+)/)?.[1] || '';
                         const prog = gid && settings.enableReadProgress ? getReadProgress(gid) : null;
-                        if (prog && prog.page > 1) {
+                        const knownTotal = prog ? (Number(prog.total) || getCachedPageCount(gid) || 0) : 0;
+                        const isFinished = !!(prog && knownTotal > 0 && prog.page >= knownTotal);
+                        if (prog && prog.page > 1 && !isFinished) {
                             const resumeHref = `/g/${gid}/${prog.page}/`;
                             if (settings.openInNewTab) {
                                 stopEvent(e);
