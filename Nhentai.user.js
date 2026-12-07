@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NHentai Flow
 // @namespace    NEnhanced
-// @version      4.0.0 Mobile
+// @version      4.0.1 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -7397,7 +7397,10 @@
                             mainImg.src = cdnUrl('image', pd.path);
                             const nextUrl = `/g/${gid}/${nextP}/`;
                             try { history.replaceState(null, '', nextUrl); } catch (_) {}
-                            if (!settings.readerLongStrip) window.scrollTo(0, 0);
+                            if (!settings.readerLongStrip) {
+                                const topEl = document.querySelector('.reader-bar') || imageContainer;
+                                if (topEl) topEl.scrollIntoView({ block: 'start' });
+                            }
                             document.querySelectorAll('.reader-pagination .current').forEach(el => { el.textContent = String(nextP); });
                             const nextHref = nextP < meta.pagesData.length ? `/g/${gid}/${nextP + 1}/` : `/g/${gid}/`;
                             const prevHref = nextP > 1 ? `/g/${gid}/${nextP - 1}/` : `/g/${gid}/1/`;
