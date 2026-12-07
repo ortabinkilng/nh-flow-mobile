@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NHentai Flow
 // @namespace    NEnhanced
-// @version      4.0.2 Mobile
+// @version      4.0.3 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -311,7 +311,11 @@
     let backupMeta = readJSON(BACKUP_META_KEY, {});
     if (!backupMeta || typeof backupMeta !== 'object' || Array.isArray(backupMeta)) backupMeta = {};
 
-    function saveReadProgressMap() {
+    let nfProgSaveTimer = null;
+    let nfHistSaveTimer = null;
+    function flushReadStorageNow() {
+        if (nfProgSaveTimer) { clearTimeout(nfProgSaveTimer); nfProgSaveTimer = null; }
+        if (nfHistSaveTimer) { clearTimeout(nfHistSaveTimer); nfHistSaveTimer = null; }
         try {
             const entries = Object.entries(readProgressMap);
             if (entries.length > READ_PROGRESS_MAX) {
@@ -320,10 +324,6 @@
             }
             localStorage.setItem(READ_PROGRESS_KEY, JSON.stringify(readProgressMap));
         } catch (e) { reportStorageError('read progress', e); }
-    }
-
-    function saveReadHistoryList() {
-        rebuildReadHistorySet();
         try {
             if (readHistoryList.length > READ_HISTORY_MAX) {
                 readHistoryList = readHistoryList.slice(0, READ_HISTORY_MAX);
@@ -331,6 +331,27 @@
             }
             localStorage.setItem(READ_HISTORY_KEY, JSON.stringify(readHistoryList));
         } catch (e) { reportStorageError('read history', e); }
+    }
+    window.addEventListener('pagehide', flushReadStorageNow);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushReadStorageNow(); });
+
+    function saveReadProgressMap() {
+        if (isReader) {
+            clearTimeout(nfProgSaveTimer);
+            nfProgSaveTimer = setTimeout(flushReadStorageNow, 650);
+            return;
+        }
+        flushReadStorageNow();
+    }
+
+    function saveReadHistoryList() {
+        rebuildReadHistorySet();
+        if (isReader) {
+            clearTimeout(nfHistSaveTimer);
+            nfHistSaveTimer = setTimeout(flushReadStorageNow, 650);
+            return;
+        }
+        flushReadStorageNow();
     }
 
     function saveGalleryNotesMap() {
@@ -7417,6 +7438,16 @@
                                 if (el.tagName === 'A') el.setAttribute('href', prevHref);
                                 el.classList.toggle('disabled', nextP <= 1);
                             });
+                            document.querySelectorAll('.reader-pagination .first').forEach(el => {
+                                if (el.tagName === 'A') el.setAttribute('href', `/g/${gid}/1/`);
+                                el.classList.toggle('disabled', nextP <= 1);
+                                if (nextP > 1) el.style.display = '';
+                            });
+                            document.querySelectorAll('.reader-pagination .last').forEach(el => {
+                                if (el.tagName === 'A') el.setAttribute('href', `/g/${gid}/${meta.pagesData.length}/`);
+                                el.classList.toggle('disabled', nextP >= meta.pagesData.length);
+                                if (nextP < meta.pagesData.length) el.style.display = '';
+                            });
                             const imgAnchor = imageContainer.querySelector('a');
                             if (imgAnchor) imgAnchor.setAttribute('href', nextHref);
                             syncReaderProgressBar();
@@ -11522,7 +11553,7 @@
     // ==========================================================================
 
     let routerInstalled = false;
-    const OWN_UI_SELECTOR = '.nf-gf-dock, .queue-dock, .nf-dock-backdrop, .nf-modal-overlay, .nh-context-menu, .nh-cm-backdrop, .saved-search-extension, .nh-ss-quickrail, #nh-scroll-progress-wrap, .comments-scroll-btn, #nf-continue-shelf, #nf-grid-filter-bar';
+    const OWN_UI_SELECTOR = '.nf-gf-dock, .queue-dock, .nf-dock-backdrop, .nf-modal-overlay, .nh-context-menu, .nh-cm-backdrop, .saved-search-extension, .nh-ss-quickrail, #nh-scroll-progress-wrap, .comments-scroll-btn, #nf-continue-shelf, #nf-grid-filter-bar, .nf-gl-view, .nf-split-bar';
 
     const routeCleanups = new Set();
     function registerRouteCleanup(fn) {
@@ -12028,6 +12059,14 @@
                 return;
             }
 
+            if (isReader) {
+                const ic = document.querySelector(SEL.imageContainer);
+                const needToolsBtn = !document.querySelector('.nf-reader-menu-toggle');
+                if (readerDirty || needToolsBtn || (ic && !ic.dataset.readerInit)) initReaderMode();
+                const nfBtn = document.getElementById('nf-settings-btn');
+                if (!nfBtn || nfBtn.dataset.nfFallback === '1') initSettingsMenu();
+                return;
+            }
             const ranScan = hasUnsyncedCards();
             if (ranScan) {
                 scan();
@@ -12212,6 +12251,17 @@
         const step = (fn) => {
             try { fn(); } catch (err) { console.error('[NHentai Flow] scan step failed:', fn.name || 'anonymous', err); }
         };
+        if (isReader) {
+            step(observeNavGutter);
+            step(initReaderMode);
+            step(initGlobalShortcuts);
+            step(initQueueWidget);
+            step(nfApplyStealthTabMode);
+            step(nfInitPrivacyPinLock);
+            step(nfInitReaderEnhancements);
+            step(nfInitGesturePad);
+            return;
+        }
 
         step(initSearchFlow);
         step(observeNavGutter);
