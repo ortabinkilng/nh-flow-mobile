@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NHentai Flow
 // @namespace    NEnhanced
-// @version      4.0.1 Mobile
+// @version      4.0.2 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -7394,8 +7394,13 @@
                                 mainImg.style.display = 'none';
                             }
                             mainImg.classList.remove('nf-split-left', 'nf-split-right');
-                            mainImg.src = cdnUrl('image', pd.path);
+                            const nextImgSrc = cdnUrl('image', pd.path);
+                            mainImg.src = nextImgSrc;
+                            if (useGpuView && typeof nfBlitCachedGlSync === 'function' && nfBlitCachedGlSync(mainImg, nextImgSrc)) {
+                                mainImg.dataset.nfGpuProcessed = '1';
+                            }
                             const nextUrl = `/g/${gid}/${nextP}/`;
+                            window.__nfSkipRouteUntil = performance.now() + 250;
                             try { history.replaceState(null, '', nextUrl); } catch (_) {}
                             if (!settings.readerLongStrip) {
                                 const topEl = document.querySelector('.reader-bar') || imageContainer;
@@ -7414,13 +7419,15 @@
                             });
                             const imgAnchor = imageContainer.querySelector('a');
                             if (imgAnchor) imgAnchor.setAttribute('href', nextHref);
-                            trackReaderProgressAndCompletion();
                             syncReaderProgressBar();
                             syncReaderBookmarkButtons();
-                            preloadReaderNextPage();
-                            syncReaderLastPagePrompt();
-                            initReaderSpread(imageContainer);
-                            if (typeof nfInitReaderEnhancements === 'function') nfInitReaderEnhancements();
+                            requestAnimationFrame(() => {
+                                trackReaderProgressAndCompletion();
+                                preloadReaderNextPage();
+                                syncReaderLastPagePrompt();
+                                initReaderSpread(imageContainer);
+                                if (typeof nfInitReaderEnhancements === 'function') nfInitReaderEnhancements();
+                            });
                             return true;
                         }
                     }
@@ -11968,6 +11975,12 @@
         };
 
         const onRouteChanged = () => {
+            if (window.__nfSkipRouteUntil && performance.now() < window.__nfSkipRouteUntil) {
+                lastUrl = location.href;
+                lastPath = location.pathname;
+                lastRouteKey = location.pathname + location.search;
+                return;
+            }
             if (lastUrl === location.href) return;
             lastUrl = location.href;
             const routeKey = location.pathname + location.search;
@@ -13670,6 +13683,35 @@
 
     const nfGlReadyCache = new Map();
     const nfGlPrepInFlight = new Map();
+
+    function nfGetGlCacheKey(abs) {
+        return `${abs}|s=${settings.readerWebglSharpen ? 1 : 0}|c=${settings.readerAutoCrop ? 1 : 0}|t=${settings.readerAmbientTint ? 1 : 0}`;
+    }
+
+    function nfBlitCachedGlSync(img, rawUrl) {
+        const abs = safeUrl(rawUrl || img?.src);
+        if (!abs) return false;
+        const res = nfGlReadyCache.get(nfGetGlCacheKey(abs));
+        if (!res) return false;
+        if (res.ambientColor && settings.readerAmbientTint) {
+            document.body.style.backgroundColor = res.ambientColor;
+        }
+        if (res.bmp && (settings.readerWebglSharpen || settings.readerAutoCrop)) {
+            let view = img.parentNode?.querySelector('.nf-gl-view');
+            if (!view) {
+                view = document.createElement('canvas');
+                view.className = 'nf-gl-view';
+                view.style.cssText = 'max-width:100%;height:auto;display:block;margin:0 auto;';
+                img.insertAdjacentElement('afterend', view);
+            }
+            view.width = res.w;
+            view.height = res.h;
+            view.getContext('2d').drawImage(res.bmp, 0, 0);
+            img.style.display = 'none';
+            return true;
+        }
+        return false;
+    }
 
     async function nfPreprocessUrl(rawUrl) {
         const abs = safeUrl(rawUrl);
