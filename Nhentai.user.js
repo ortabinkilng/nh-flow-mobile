@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         NHentai Flow
+// @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.0.3 Mobile
+// @version      4.5.2-Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -110,6 +110,15 @@
         autoFolderRules: '',
         autoBlurTags: '',
         queueClusterSeries: false,
+        gesturePadUp: 'top',
+        gesturePadDown: 'bottom',
+        gesturePadLeft: 'prev',
+        gesturePadRight: 'next',
+        enableSeriesAutoLink: true,
+        readerHoldSpeedScroll: true,
+        showTagAffinityBadge: true,
+        readerMagnifierLoupe: false,
+        enableWatchlistBadge: true,
         debugLogs: false
     };
 
@@ -423,7 +432,7 @@
         return entry;
     }
 
-    function setReadProgress(id, page, total = 0, title = '', coverUrl = '') {
+    function setReadProgress(id, page, total = 0, title = '', coverUrl = '', skipHistory = false) {
         const sid = String(id);
         const pg = parseInt(page, 10);
         if (!sid || !Number.isFinite(pg) || pg < 1) return;
@@ -434,8 +443,9 @@
             saveReadProgressMap();
             bumpContinueShelfVersion();
         }
-        recordReadHistory(sid, pg, knownTotal, title, coverUrl);
-        if (typeof updateAllMarkers === 'function') updateAllMarkers(sid);
+        const isEdge = pg === 1 || (knownTotal > 0 && pg >= knownTotal);
+        if (!skipHistory || isEdge) recordReadHistory(sid, pg, knownTotal, title, coverUrl);
+        if (!skipHistory && typeof updateAllMarkers === 'function') updateAllMarkers(sid);
     }
 
     function getKnownGalleryInfo(id) {
@@ -1485,7 +1495,7 @@
                     return `<a class="nf-cs-item" href="${escHtml(href)}"${settings.openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : ''} title="${escHtml(item.title)}">
                         <span class="nf-cs-cover">${cover}</span>
                         <span class="nf-cs-info">
-                            <span class="nf-cs-name">${escHtml(item.title)}</span>
+                            <span class="nf-cs-name">${escHtml(settings.cleanCardTitles && typeof nfCleanTitleText === "function" ? nfCleanTitleText(item.title) : item.title)}</span>
                             <span class="nf-cs-progress">Page ${item.page}${item.total ? ` / ${item.total}` : ''}</span>
                         </span>
                         <span class="nf-cs-bar"><span style="width:${pct}%"></span></span>
@@ -1630,6 +1640,9 @@
         if (!settings.readerWebglSharpen && !settings.readerAutoCrop) {
             document.querySelectorAll('.nf-gl-view').forEach(v => v.remove());
             document.querySelectorAll('#image-container img').forEach(im => { im.style.display = ''; delete im.dataset.nfGpuProcessed; });
+        }
+        if ((!isReader || !settings.readerAmbientTint) && document.body && document.body.style.backgroundColor) {
+            document.body.style.backgroundColor = '';
         }
         if (typeof syncReaderProgressBar === 'function') syncReaderProgressBar();
         cl.toggle('disable-preview-nav', !settings.previewNav);
@@ -2435,7 +2448,7 @@
         @media (max-width: 1000px) { .search-slash-hint { opacity: 0; } }
 
         /* --- PAGE COUNT BADGE --- */
-        .gallery:has(.tag-popup.is-open) .nf-page-count, .gallery.nf-tags-open .nf-page-count { opacity: 0; }
+        .gallery.nf-tags-open .nf-page-count { opacity: 0; }
         .nf-page-count {
             position: absolute; bottom: 3px; right: 3px; z-index: 70;
             background: rgba(31, 31, 31, 0.86); color: #fff;
@@ -2447,7 +2460,7 @@
         body:not(.f-page-count) .nf-page-count { display: none !important; }
 
         /* --- CONTINUE READING / LAST-PAGE MEMORY --- */
-        .gallery:has(.tag-popup.is-open) .nf-resume-badge, .gallery.nf-tags-open .nf-resume-badge { opacity: 0; pointer-events: none; }
+        .gallery.nf-tags-open .nf-resume-badge { opacity: 0; pointer-events: none; }
         .nf-resume-badge {
             position: absolute; bottom: 3px; left: 3px; z-index: 70;
             background: var(--nf-accent, #ed2553); color: #fff !important;
@@ -3383,7 +3396,7 @@
         }
 
         /* === Light & Extreme Features CSS (v56) === */
-        .nf-code-pill { position: absolute; bottom: 26px; left: 4px; z-index: 16; background: rgba(12,12,14,.86); color: #ddd; border: 1px solid rgba(255,255,255,.16); border-radius: 5px; font-size: 9.5px; font-weight: 700; padding: 1px 5px; cursor: pointer; line-height: 1.3; backdrop-filter: blur(4px); }
+        .nf-code-pill { position: absolute; bottom: 26px; left: 4px; z-index: 16; background: rgba(12,12,14,.86); color: #ddd; border: 1px solid rgba(255,255,255,.16); border-radius: 5px; font-size: 9.5px; font-weight: 700; padding: 1px 5px; cursor: pointer; line-height: 1.3; }
         .nf-code-pill:hover, .nf-code-pill:active { background: var(--nf-accent, #ed2553); color: #fff; border-color: transparent; }
         .nf-readtime-pill { position: absolute; bottom: 26px; right: 4px; z-index: 15; background: rgba(12,12,14,.82); color: #bbb; border-radius: 5px; font-size: 9px; font-weight: 700; padding: 1px 4px; pointer-events: none; }
         .nf-bl-reason { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 18; background: rgba(18,18,22,.92); color: #ff8a9e; border: 1px solid rgba(237,37,83,.45); border-radius: 6px; padding: 4px 8px; font-size: 10.5px; font-weight: 700; max-width: 90%; text-align: center; pointer-events: none; }
@@ -3404,12 +3417,17 @@
         .nf-gf-chip.nf-gf-mini { padding: 3px 8px; font-size: 11px; }
         .nf-translate-bubble { position: absolute; z-index: 99994; background: rgba(16,16,20,.94); color: #fff; border: 1px solid var(--nf-accent, #ed2553); border-radius: 10px; padding: 8px 10px; font-size: 12px; max-width: 240px; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
         .nf-split-wrap { overflow: hidden; display: inline-block; max-width: 100%; position: relative; }
-        .nf-split-wrap img.nf-split-left { width: 200% !important; max-width: none !important; transform: translateX(0); }
-        .nf-split-wrap img.nf-split-right { width: 200% !important; max-width: none !important; transform: translateX(-50%); }
+        body.nf-is-reader { transition: background-color 0.25s ease; }
+        .nf-split-wrap img.nf-split-left, .nf-split-wrap canvas.nf-split-left { width: 200% !important; max-width: none !important; transform: translateX(0); }
+        .nf-split-wrap img.nf-split-right, .nf-split-wrap canvas.nf-split-right { width: 200% !important; max-width: none !important; transform: translateX(-50%); }
+        .nf-affinity-pill { position: absolute; top: 4px; left: 4px; z-index: 16; background: rgba(var(--nf-accent-rgb, 237,37,83), .88); color: #fff; border-radius: 5px; font-size: 9.5px; font-weight: 800; padding: 1px 5px; pointer-events: none; line-height: 1.3; }
+        .nf-loupe { position: fixed; width: 132px; height: 132px; border-radius: 50%; border: 2px solid var(--nf-accent, #ed2553); box-shadow: 0 8px 26px rgba(0,0,0,.75); pointer-events: none; z-index: 99997; background-repeat: no-repeat; background-color: #111; }
+        .nf-translate-crop { display: block; max-width: 100%; max-height: 70px; border-radius: 6px; margin-bottom: 6px; border: 1px solid rgba(255,255,255,.15); }
+        #nf-settings-btn.nf-wl-has-new::after { content: ''; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--nf-accent, #ed2553); box-shadow: 0 0 0 2px #141418; }
         .nf-split-bar { display: flex; gap: 6px; justify-content: center; margin: 6px 0; }
         #nf-pin-lock-overlay { position: fixed; inset: 0; z-index: 2147483646; background: #0d0d10; color: #f2f2f2; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; padding: 20px; }
         #nf-pin-lock-overlay input { width: 160px; text-align: center; font-size: 22px; letter-spacing: 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid #3c3c46; background: #1a1a20; color: #fff; }
-        #nf-gesture-pad { position: fixed; right: 16px; bottom: 130px; z-index: 99990; width: 58px; height: 58px; border-radius: 50%; background: rgba(var(--nf-accent-rgb, 237,37,83), .28); border: 2px solid rgba(255,255,255,.35); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 18px; touch-action: none; user-select: none; cursor: grab; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+        #nf-gesture-pad { position: fixed; right: 16px; bottom: 130px; z-index: 99990; width: 58px; height: 58px; border-radius: 50%; background: rgba(var(--nf-accent-rgb, 237,37,83), .28); border: 2px solid rgba(255,255,255,.35); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 18px; touch-action: none; user-select: none; cursor: grab; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
         .nf-power-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 8px; margin-top: 8px; }
         .nf-power-btn { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border-radius: 8px; background: #23232a; color: #eaeaea; border: 1px solid #383842; font-size: 12px; font-weight: 700; cursor: pointer; }
         .nf-power-btn:hover { border-color: var(--nf-accent, #ed2553); color: #fff; }
@@ -3424,7 +3442,6 @@
             background: linear-gradient(165deg, rgba(16, 18, 26, 0.97) 0%, rgba(10, 11, 16, 0.99) 100%);
             border: 1px solid rgba(var(--nf-accent-rgb, 237,37,83), 0.34);
             box-shadow: 0 20px 60px rgba(0,0,0,.78), 0 0 36px rgba(var(--nf-accent-rgb, 237,37,83), 0.14);
-            backdrop-filter: blur(18px);
         }
         #nf-settings-modal .nf-modal-header {
             background: radial-gradient(circle at top left, rgba(var(--nf-accent-rgb, 237,37,83), 0.18), transparent 65%), rgba(18, 20, 28, 0.95);
@@ -5402,11 +5419,29 @@
             if (g.updateMarkersFn) g.updateMarkersFn();
         });
     }
+    const _pendingMarkerIds = new Set();
+    let _markerRafId = 0;
     function updateAllMarkers(targetId = null) {
-        if (targetId !== null) { _runMarkerRefresh(targetId); return; }
+        if (targetId !== null) {
+            _pendingMarkerIds.add(String(targetId));
+            if (_markerRafId) return;
+            _markerRafId = requestAnimationFrame(() => {
+                _markerRafId = 0;
+                if (_pendingMarkerIds.size > 8) {
+                    _pendingMarkerIds.clear();
+                    _runMarkerRefresh(null);
+                } else {
+                    const ids = [..._pendingMarkerIds];
+                    _pendingMarkerIds.clear();
+                    ids.forEach(id => _runMarkerRefresh(id));
+                }
+            });
+            return;
+        }
         if (_markerRefreshTimer) return;
         _markerRefreshTimer = setTimeout(() => {
             _markerRefreshTimer = 0;
+            _pendingMarkerIds.clear();
             _runMarkerRefresh(null);
         }, 60);
     }
@@ -6668,6 +6703,7 @@
     let readerGlobalsInit = false;
     let lastPreloadedReaderHref = '';
     const readerNextImgCache = new Map();
+    const nfDecodedImgPool = new Map();
 
     function isReaderFullscreen() {
         return !!(document.fullscreenElement || document.webkitFullscreenElement || document.body.classList.contains('nf-reader-theater'));
@@ -6718,24 +6754,27 @@
     }
 
     function preloadReaderNextPage() {
-        if (!isReader || isDataConstrained()) return;
+        if (!isReader) return;
         const curMatch = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)\/?$/);
         const preloadImg = (src, priority = 'low') => {
             if (isReader && (settings.readerWebglSharpen || settings.readerAutoCrop || settings.readerAmbientTint) && typeof nfPreprocessUrl === 'function') {
                 nfPreprocessUrl(src).catch(() => {});
             }
-            if (!src || prefetchedUrls.has(src)) return;
+            if (!src) return;
+            if (prefetchedUrls.has(src) && nfDecodedImgPool.has(src)) return;
             lruSetAdd(prefetchedUrls, src, 300);
             const img = new Image();
             img.decoding = 'async';
             if ('fetchPriority' in img) img.fetchPriority = priority;
             img.src = src;
+            if (typeof img.decode === 'function') img.decode().catch(() => {});
+            lruMapSet(nfDecodedImgPool, src, img, 8);
         };
 
         if (curMatch) {
             const [, gid, pageStr] = curMatch;
             const curPage = Number(pageStr);
-            const ahead = numSetting('readerPreloadCount');
+            const ahead = isDataConstrained() ? 1 : numSetting('readerPreloadCount');
             const preloadTargets = [];
             for (let offset = 1; offset <= ahead; offset++) preloadTargets.push(curPage + offset);
             preloadTargets.push(curPage - 1);
@@ -6748,7 +6787,7 @@
                     if (!pageData?.path) return;
                     const directSrc = cdnUrl('image', pageData.path);
                     lruMapSet(readerNextImgCache, `/g/${gid}/${p}/`, directSrc, 40);
-                    preloadImg(directSrc, idx === 0 ? 'high' : 'low');
+                    preloadImg(directSrc, idx < 2 ? 'high' : 'low');
                     any = true;
                 });
                 return any;
@@ -6849,9 +6888,13 @@
         return Number.isFinite(n) && n > 0 ? n : 0;
     }
 
-    function trackReaderProgressAndCompletion() {
-        const m = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)\/?$/);
+    let lastTrackedReaderPath = '';
+    function trackReaderProgressAndCompletion(fastStep = false) {
+        const curPath = window.location.pathname;
+        if (lastTrackedReaderPath === curPath) return;
+        const m = curPath.match(/^\/g\/(\d+)\/(\d+)\/?$/);
         if (!m) return;
+        lastTrackedReaderPath = curPath;
         const gid = m[1];
         const page = parseInt(m[2], 10);
         if (!gid || !Number.isFinite(page) || page < 1) return;
@@ -6879,11 +6922,11 @@
 
         if (settings.enableReadProgress) {
             const known = getKnownGalleryInfo(gid);
-            setReadProgress(gid, page, total, known.title, known.coverUrl);
+            setReadProgress(gid, page, total, known.title, known.coverUrl, fastStep);
             if ((!known.title || !known.coverUrl) && !metaCache.has(gid)) {
                 getMeta(gid).then(meta => {
                     if (!meta) return;
-                    setReadProgress(gid, page, total || meta.total || 0, meta.title || '', meta.cover || '');
+                    setReadProgress(gid, page, total || meta.total || 0, meta.title || '', meta.cover || '', fastStep);
                 }).catch(() => {});
             }
         }
@@ -7139,6 +7182,7 @@
     let stripScrollActive = false;
     let stripScrollLastTs = 0;
 
+    let stripHoldPaused = false;
     function syncReaderAutoScrollButtons() {
         document.querySelectorAll('.btn-reader-autoscroll').forEach(btn => {
             btn.classList.toggle('is-playing', stripScrollActive);
@@ -7160,6 +7204,7 @@
             if (!stripScrollActive || !isReader || document.hidden) { stopStripAutoScroll(); return; }
             const dt = Math.min(0.1, Math.max(0, (ts - stripScrollLastTs) / 1000));
             stripScrollLastTs = ts;
+            if (stripHoldPaused) { stripScrollRaf = requestAnimationFrame(step); return; }
             const speeds = { 1: 45, 2: 95, 3: 170 };
             const pxPerSec = speeds[numSetting('longStripAutoScrollSpeed')] || 95;
             const doc = document.documentElement;
@@ -7358,7 +7403,21 @@
             const curM = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/);
             if (curM) getMeta(curM[1], false, { wait: true }).catch(() => {});
 
-            const nfInstantPageStep = (goNext) => {
+            if (!document.body.dataset.nfPagHooked) {
+                document.body.dataset.nfPagHooked = '1';
+                document.addEventListener('click', (ev) => {
+                    if (!isReader || settings.readerLongStrip || typeof window.__nfInstantStep !== 'function') return;
+                    if (ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+                    const link = ev.target instanceof Element ? ev.target.closest('.reader-pagination .next, .reader-pagination .previous, .reader-pagination .first, .reader-pagination .last') : null;
+                    if (!link || link.classList.contains('disabled')) return;
+                    const m = (link.getAttribute('href') || '').match(/\/g\/(\d+)\/(\d+)/);
+                    if (link.classList.contains('next')) { stopEvent(ev); nfHaptic(10); window.__nfInstantStep(true); }
+                    else if (link.classList.contains('previous')) { stopEvent(ev); nfHaptic(10); window.__nfInstantStep(false); }
+                    else if (m) { stopEvent(ev); nfHaptic(10); window.__nfInstantStep(true, parseInt(m[2], 10)); }
+                }, true);
+            }
+
+            const nfInstantPageStep = (goNext, explicitPage = 0) => {
                 const pm = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/);
                 const gid = pm ? pm[1] : '';
                 const curP = pm ? (parseInt(pm[2], 10) || 1) : 0;
@@ -7368,7 +7427,7 @@
                     || parsePageTotal(document.querySelector('.reader-pagination .page-number')?.textContent || '')
                     || (gid ? getCachedPageCount(gid) : 0)
                     || 0;
-                const atLastPage = !!(goNext && totP > 0 && curP >= totP);
+                const atLastPage = !explicitPage && !!(goNext && totP > 0 && curP >= totP);
                 if (atLastPage) {
                     if (settings.enableQueue && readingQueue.length > 0) {
                         const qIdx = readingQueue.findIndex(i => String(i.id) === gid);
@@ -7393,74 +7452,104 @@
                     showToast('Last page — no next item in Queue');
                     return true;
                 }
-                if (gid && curP > 0 && meta && Array.isArray(meta.pagesData) && meta.pagesData.length) {
-                    const nextP = goNext ? (curP + 1) : (curP - 1);
-                    if (nextP >= 1 && nextP <= meta.pagesData.length) {
-                        const pd = meta.pagesData[nextP - 1];
-                        const mainImg = imageContainer.querySelector('img:not(.nf-long-strip-img):not(.nf-spread-companion)');
-                        if (pd && pd.path && mainImg) {
-                            const useGpuView = !!(settings.readerWebglSharpen || settings.readerAutoCrop);
-                            delete mainImg.dataset.nfGpuProcessed;
-                            delete mainImg.dataset.nfRetried;
-                            imageContainer.querySelectorAll('.nf-img-retry-btn, .nf-split-bar').forEach(el => el.remove());
-                            const splitWrap = mainImg.closest('.nf-split-wrap');
-                            if (splitWrap && splitWrap.parentNode) {
-                                splitWrap.parentNode.insertBefore(mainImg, splitWrap);
-                                splitWrap.remove();
+                const applyInPlaceSwap = (nextP, totalLen, nextImgSrc) => {
+                    const mainImg = imageContainer.querySelector('img:not(.nf-long-strip-img):not(.nf-spread-companion)');
+                    if (!mainImg || !nextImgSrc) return false;
+                    const useGpuView = !!(settings.readerWebglSharpen || settings.readerAutoCrop);
+                    delete mainImg.dataset.nfGpuProcessed;
+                    delete mainImg.dataset.nfRetried;
+                    imageContainer.querySelectorAll('.nf-img-retry-btn, .nf-split-bar').forEach(el => el.remove());
+                    const splitWrap = mainImg.closest('.nf-split-wrap');
+                    if (splitWrap && splitWrap.parentNode) {
+                        splitWrap.parentNode.insertBefore(mainImg, splitWrap);
+                        splitWrap.remove();
+                    }
+                    if (!useGpuView) {
+                        imageContainer.querySelectorAll('.nf-gl-view').forEach(el => el.remove());
+                        mainImg.style.display = '';
+                    } else if (imageContainer.querySelector('.nf-gl-view')) {
+                        mainImg.style.display = 'none';
+                    }
+                    mainImg.classList.remove('nf-split-left', 'nf-split-right');
+                    mainImg.src = nextImgSrc;
+                    if (useGpuView && typeof nfBlitCachedGlSync === 'function' && nfBlitCachedGlSync(mainImg, nextImgSrc)) {
+                        mainImg.dataset.nfGpuProcessed = '1';
+                    }
+                    const nextUrl = `/g/${gid}/${nextP}/`;
+                    if (typeof window.__nfSilentReplaceUrl === 'function') {
+                        window.__nfSilentReplaceUrl(nextUrl);
+                    } else {
+                        window.__nfSkipRouteUntil = performance.now() + 250;
+                        try { history.replaceState(null, '', nextUrl); } catch (_) {}
+                    }
+                    const maxP = totalLen || totP || nextP;
+                    const nextHref = nextP < maxP ? `/g/${gid}/${nextP + 1}/` : `/g/${gid}/`;
+                    const prevHref = nextP > 1 ? `/g/${gid}/${nextP - 1}/` : `/g/${gid}/1/`;
+                    document.querySelectorAll('.reader-pagination').forEach(pag => {
+                        const cur = pag.querySelector('.current');
+                        if (cur) cur.textContent = String(nextP);
+                        const nxt = pag.querySelector('.next');
+                        if (nxt) { if (nxt.tagName === 'A') nxt.setAttribute('href', nextHref); nxt.classList.toggle('disabled', nextP >= maxP); }
+                        const prv = pag.querySelector('.previous');
+                        if (prv) { if (prv.tagName === 'A') prv.setAttribute('href', prevHref); prv.classList.toggle('disabled', nextP <= 1); }
+                        const fst = pag.querySelector('.first');
+                        if (fst) { if (fst.tagName === 'A') fst.setAttribute('href', `/g/${gid}/1/`); fst.classList.toggle('disabled', nextP <= 1); if (nextP > 1) fst.style.display = ''; }
+                        const lst = pag.querySelector('.last');
+                        if (lst) { if (lst.tagName === 'A') lst.setAttribute('href', `/g/${gid}/${maxP}/`); lst.classList.toggle('disabled', nextP >= maxP); if (nextP < maxP) lst.style.display = ''; }
+                    });
+                    const imgAnchor = imageContainer.querySelector('a');
+                    if (imgAnchor) imgAnchor.setAttribute('href', nextHref);
+                    syncReaderProgressBar();
+                    syncReaderBookmarkButtons();
+                    requestAnimationFrame(() => {
+                        if (!settings.readerLongStrip) {
+                            const topEl = document.querySelector('.reader-bar') || imageContainer;
+                            if (topEl) {
+                                const rect = topEl.getBoundingClientRect();
+                                if (rect.top < -6 || rect.top > 12) topEl.scrollIntoView({ block: 'start' });
                             }
-                            if (!useGpuView) {
-                                imageContainer.querySelectorAll('.nf-gl-view').forEach(el => el.remove());
-                                mainImg.style.display = '';
-                            } else if (imageContainer.querySelector('.nf-gl-view')) {
-                                mainImg.style.display = 'none';
-                            }
-                            mainImg.classList.remove('nf-split-left', 'nf-split-right');
-                            const nextImgSrc = cdnUrl('image', pd.path);
-                            mainImg.src = nextImgSrc;
-                            if (useGpuView && typeof nfBlitCachedGlSync === 'function' && nfBlitCachedGlSync(mainImg, nextImgSrc)) {
-                                mainImg.dataset.nfGpuProcessed = '1';
-                            }
-                            const nextUrl = `/g/${gid}/${nextP}/`;
-                            window.__nfSkipRouteUntil = performance.now() + 250;
-                            try { history.replaceState(null, '', nextUrl); } catch (_) {}
-                            if (!settings.readerLongStrip) {
-                                const topEl = document.querySelector('.reader-bar') || imageContainer;
-                                if (topEl) topEl.scrollIntoView({ block: 'start' });
-                            }
-                            document.querySelectorAll('.reader-pagination .current').forEach(el => { el.textContent = String(nextP); });
-                            const nextHref = nextP < meta.pagesData.length ? `/g/${gid}/${nextP + 1}/` : `/g/${gid}/`;
-                            const prevHref = nextP > 1 ? `/g/${gid}/${nextP - 1}/` : `/g/${gid}/1/`;
-                            document.querySelectorAll(SEL.readerNext).forEach(el => {
-                                if (el.tagName === 'A') el.setAttribute('href', nextHref);
-                                el.classList.toggle('disabled', nextP >= meta.pagesData.length);
-                            });
-                            document.querySelectorAll(SEL.readerPrev).forEach(el => {
-                                if (el.tagName === 'A') el.setAttribute('href', prevHref);
-                                el.classList.toggle('disabled', nextP <= 1);
-                            });
-                            document.querySelectorAll('.reader-pagination .first').forEach(el => {
-                                if (el.tagName === 'A') el.setAttribute('href', `/g/${gid}/1/`);
-                                el.classList.toggle('disabled', nextP <= 1);
-                                if (nextP > 1) el.style.display = '';
-                            });
-                            document.querySelectorAll('.reader-pagination .last').forEach(el => {
-                                if (el.tagName === 'A') el.setAttribute('href', `/g/${gid}/${meta.pagesData.length}/`);
-                                el.classList.toggle('disabled', nextP >= meta.pagesData.length);
-                                if (nextP < meta.pagesData.length) el.style.display = '';
-                            });
-                            const imgAnchor = imageContainer.querySelector('a');
-                            if (imgAnchor) imgAnchor.setAttribute('href', nextHref);
-                            syncReaderProgressBar();
-                            syncReaderBookmarkButtons();
-                            requestAnimationFrame(() => {
-                                trackReaderProgressAndCompletion();
-                                preloadReaderNextPage();
-                                syncReaderLastPagePrompt();
-                                initReaderSpread(imageContainer);
-                                if (typeof nfInitReaderEnhancements === 'function') nfInitReaderEnhancements();
-                            });
-                            return true;
                         }
+                        trackReaderProgressAndCompletion(true);
+                        preloadReaderNextPage();
+                        syncReaderLastPagePrompt();
+                        initReaderSpread(imageContainer);
+                        if (typeof nfInitReaderEnhancements === 'function') nfInitReaderEnhancements();
+                    });
+                    return true;
+                };
+
+                if (!settings.readerLongStrip && gid && curP > 0) {
+                    const nextP = explicitPage > 0 ? explicitPage : (goNext ? (curP + 1) : (curP - 1));
+                    const maxLen = (meta && Array.isArray(meta.pagesData) ? meta.pagesData.length : 0) || totP;
+                    if (nextP >= 1 && (!maxLen || nextP <= maxLen)) {
+                        const pd = (meta && Array.isArray(meta.pagesData)) ? meta.pagesData[nextP - 1] : null;
+                        const directSrc = pd?.path ? cdnUrl('image', pd.path) : (readerNextImgCache.get(`/g/${gid}/${nextP}/`) || '');
+                        if (directSrc && applyInPlaceSwap(nextP, maxLen, directSrc)) return true;
+                        fetch(`/g/${gid}/${nextP}/`, { credentials: 'same-origin' })
+                            .then(r => (r.ok ? r.text() : ''))
+                            .then(html => {
+                                if (!html) {
+                                    const tb = document.querySelector(goNext ? SEL.readerNext : SEL.readerPrev);
+                                    if (tb) tb.click();
+                                    return;
+                                }
+                                const doc = new DOMParser().parseFromString(html, 'text/html');
+                                const im = doc.querySelector(`${SEL.imageContainer} img`);
+                                const s = im ? (im.getAttribute('src') || im.getAttribute('data-src') || '') : '';
+                                if (!s) {
+                                    const tb = document.querySelector(goNext ? SEL.readerNext : SEL.readerPrev);
+                                    if (tb) tb.click();
+                                    return;
+                                }
+                                const absSrc = new URL(s, location.origin).href;
+                                lruMapSet(readerNextImgCache, `/g/${gid}/${nextP}/`, absSrc, 40);
+                                applyInPlaceSwap(nextP, maxLen, absSrc);
+                            })
+                            .catch(() => {
+                                const tb = document.querySelector(goNext ? SEL.readerNext : SEL.readerPrev);
+                                if (tb) tb.click();
+                            });
+                        return true;
                     }
                 }
                 const targetBtn = document.querySelector(goNext ? SEL.readerNext : SEL.readerPrev);
@@ -7471,6 +7560,8 @@
                 return false;
             };
 
+            window.__nfInstantStep = nfInstantPageStep;
+
             const triggerReaderStep = (dir) => {
                 const isRtl = settings.readerTapDirection === 'rtl';
                 const goNext = isRtl ? (dir === 'left') : (dir === 'right');
@@ -7479,6 +7570,7 @@
             };
 
             imageContainer.addEventListener('click', (e) => {
+                if (imageContainer.dataset.nfTranslateArmed === '1') return;
                 if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                 if (performance.now() < suppressReaderClickUntil) {
                     stopEvent(e);
@@ -7524,8 +7616,42 @@
             }, true);
 
             let rTouch = null;
+            let holdSpeedTimer = null;
+            let holdSpeedInterval = null;
+            let holdSpeedFired = false;
+            let loupeTimer = null;
+            let loupeEl = null;
+            const clearTouchHolds = () => {
+                clearTimeout(holdSpeedTimer);
+                clearInterval(holdSpeedInterval);
+                holdSpeedTimer = null;
+                holdSpeedInterval = null;
+                stripHoldPaused = false;
+                clearTimeout(loupeTimer);
+                loupeTimer = null;
+                if (loupeEl) { loupeEl.remove(); loupeEl = null; }
+            };
+            const updateLoupe = (cx, cy) => {
+                if (!loupeEl) return;
+                const glView = imageContainer.querySelector('.nf-gl-view');
+                const targetImg = imageContainer.querySelector('img:not(.nf-long-strip-img):not(.nf-spread-companion)');
+                const dispEl = (glView && glView.style.display !== 'none') ? glView : targetImg;
+                if (!dispEl) return;
+                const r = dispEl.getBoundingClientRect();
+                if (!r.width || !r.height) return;
+                const zoom = 2.5;
+                const rx = cx - r.left;
+                const ry = cy - r.top;
+                loupeEl.style.left = `${Math.max(6, Math.min(window.innerWidth - 138, cx - 66))}px`;
+                loupeEl.style.top = `${Math.max(6, cy - 150)}px`;
+                loupeEl.style.backgroundSize = `${Math.round(r.width * zoom)}px ${Math.round(r.height * zoom)}px`;
+                loupeEl.style.backgroundPosition = `${Math.round(-(rx * zoom - 66))}px ${Math.round(-(ry * zoom - 66))}px`;
+            };
+
             imageContainer.addEventListener('touchstart', (e) => {
-                if (!settings.readerSwipe || e.touches.length !== 1) {
+                clearTouchHolds();
+                holdSpeedFired = false;
+                if (e.touches.length !== 1) {
                     if (rTouch) rTouch.multi = true;
                     return;
                 }
@@ -7533,23 +7659,74 @@
                     rTouch = null;
                     return;
                 }
+                const tx = e.touches[0].clientX;
+                const ty = e.touches[0].clientY;
+                if (settings.readerHoldSpeedScroll && settings.readerLongStrip && stripScrollActive) {
+                    stripHoldPaused = true;
+                }
+                if (!settings.readerLongStrip && imageContainer.dataset.nfTranslateArmed !== '1') {
+                    const rect = imageContainer.getBoundingClientRect();
+                    const ratio = rect.width ? (tx - rect.left) / rect.width : 0.5;
+                    const zone = numSetting('readerTapZonePct') / 100;
+                    if (settings.readerHoldSpeedScroll && (ratio < zone || ratio > (1 - zone))) {
+                        const dir = ratio < zone ? 'left' : 'right';
+                        holdSpeedTimer = setTimeout(() => {
+                            holdSpeedFired = true;
+                            triggerReaderStep(dir);
+                            holdSpeedInterval = setInterval(() => triggerReaderStep(dir), 320);
+                        }, 450);
+                    } else if (settings.readerMagnifierLoupe && ratio >= zone && ratio <= (1 - zone)) {
+                        loupeTimer = setTimeout(() => {
+                            const targetImg = imageContainer.querySelector('img:not(.nf-long-strip-img):not(.nf-spread-companion)');
+                            if (!targetImg || !targetImg.src) return;
+                            holdSpeedFired = true;
+                            loupeEl = document.createElement('div');
+                            loupeEl.className = 'nf-loupe';
+                            loupeEl.style.backgroundImage = `url("${targetImg.src}")`;
+                            document.body.appendChild(loupeEl);
+                            updateLoupe(tx, ty);
+                        }, 350);
+                    }
+                }
+                if (!settings.readerSwipe) return;
                 rTouch = {
-                    x: e.touches[0].clientX,
-                    y: e.touches[0].clientY,
+                    x: tx,
+                    y: ty,
                     t: performance.now(),
                     multi: false
                 };
             }, { passive: true });
 
             imageContainer.addEventListener('touchmove', (e) => {
-                if (e.touches.length > 1 && rTouch) rTouch.multi = true;
+                if (e.touches.length > 1) {
+                    if (rTouch) rTouch.multi = true;
+                    clearTouchHolds();
+                    return;
+                }
+                if (loupeEl && e.touches.length === 1) {
+                    updateLoupe(e.touches[0].clientX, e.touches[0].clientY);
+                    return;
+                }
+                if (rTouch && e.touches.length === 1 && Math.hypot(e.touches[0].clientX - rTouch.x, e.touches[0].clientY - rTouch.y) > 14) {
+                    clearTimeout(holdSpeedTimer);
+                    clearTimeout(loupeTimer);
+                }
             }, { passive: true });
+
+            imageContainer.addEventListener('touchcancel', clearTouchHolds, { passive: true });
 
             let lastCenterTapTime = 0;
             let lastCenterTapX = 0;
             let lastCenterTapY = 0;
 
             imageContainer.addEventListener('touchend', (e) => {
+                const wasHoldFired = holdSpeedFired;
+                clearTouchHolds();
+                if (wasHoldFired) {
+                    suppressReaderClickUntil = performance.now() + 400;
+                    rTouch = null;
+                    return;
+                }
                 if (!rTouch || rTouch.multi || e.changedTouches.length !== 1) { rTouch = null; return; }
                 const endX = e.changedTouches[0].clientX;
                 const endY = e.changedTouches[0].clientY;
@@ -7573,6 +7750,25 @@
                     const goNext = isRtl ? (dx > 0) : (dx < 0);
                     nfInstantPageStep(goNext);
                     return;
+                }
+
+                if (imageContainer.dataset.nfTranslateArmed === '1') return;
+                const teTarget = e.target instanceof Element ? e.target : null;
+                if (teTarget && teTarget.closest('.exit-fs-indicator, .nf-reader-end-prompt, .nf-img-retry-btn, .nf-split-bar, .nf-translate-bubble, button')) return;
+                if (dt < 260 && Math.abs(dx) < 16 && Math.abs(dy) < 16 && !(window.visualViewport && window.visualViewport.scale > 1.05)) {
+                    const rect = imageContainer.getBoundingClientRect();
+                    const ratio = rect.width ? (endX - rect.left) / rect.width : 0.5;
+                    const zone = numSetting('readerTapZonePct') / 100;
+                    if (ratio < zone) {
+                        suppressReaderClickUntil = performance.now() + 450;
+                        triggerReaderStep('left');
+                        return;
+                    }
+                    if (ratio > (1 - zone)) {
+                        suppressReaderClickUntil = performance.now() + 450;
+                        triggerReaderStep('right');
+                        return;
+                    }
                 }
 
                 if (settings.readerDoubleTapTheater && dt < 280 && Math.abs(dx) < 18 && Math.abs(dy) < 18) {
@@ -8097,6 +8293,21 @@
         `;
 
         nfSyncLastPageRatingBar(prompt, gid);
+        if (settings.enableSeriesAutoLink && typeof nfFindNextChapter === 'function') {
+            const gTitle = getKnownGalleryInfo(gid).title || '';
+            if (gTitle) {
+                nfFindNextChapter(gid, gTitle).then(ch => {
+                    if (!ch || !prompt.isConnected || prompt.querySelector('.nf-rep-next-ch')) return;
+                    const acts = prompt.querySelector('.nf-rep-actions');
+                    if (!acts) return;
+                    const btn = document.createElement('a');
+                    btn.href = `/g/${ch.id}/1/`;
+                    btn.className = 'nf-rep-btn nf-rep-primary nf-rep-next-ch';
+                    btn.innerHTML = `<i class="fa fa-step-forward"></i> Next Ch.`;
+                    acts.prepend(btn);
+                }).catch(() => {});
+            }
+        }
         prompt.querySelector('.nf-rep-close').onclick = () => {
             dismissedEndPromptFor = promptKey;
             prompt.remove();
@@ -8550,9 +8761,13 @@
     }
 
     function syncCommentsButton() {
-        const gidMatch = window.location.pathname.match(/^\/g\/(\d+)/);
+        const gidMatch = isReader ? null : window.location.pathname.match(/^\/g\/(\d+)\/?$/);
         if (!gidMatch) {
-            if (CB.btn && CB.shown !== false) { CB.btn.style.display = 'none'; CB.shown = false; }
+            if (CB.btn && CB.shown !== false) {
+                CB.btn.style.display = 'none';
+                CB.shown = false;
+                if (typeof syncBackToTopButton === 'function') syncBackToTopButton();
+            }
             return;
         }
         const post = document.querySelector(SEL.commentPost);
@@ -9791,6 +10006,7 @@
                 </div>
                 <div class="nh-cm-item" id="cm-new-tab">Open in new tab</div>
                 <div class="nh-cm-item" id="cm-read-now">${readLabel}</div>
+                <div class="nh-cm-item" id="cm-mute-tag">Mute primary tag / artist</div>
                 <div class="nh-cm-separator"></div>
                 <div class="nh-cm-group" id="cm-explore">
                     <button type="button" class="nh-cm-item nh-cm-parent" aria-expanded="false" aria-controls="cm-explore-submenu">
@@ -9855,6 +10071,22 @@
                 openUrlInNewTab(currentTargetUrl, false);
                 closeMenu();
             };
+            const muteEl = menuElement.querySelector('#cm-mute-tag');
+            if (muteEl) {
+                muteEl.onclick = async () => {
+                    const gid = currentTargetId;
+                    closeMenu();
+                    if (!gid) return;
+                    const meta = metaCache.get(String(gid)) || metaStoreGet(String(gid)) || await getMeta(gid, false, { wait: true });
+                    const tags = Array.isArray(meta?.tags) ? meta.tags : [];
+                    const pick = tags.find(t => t.type === 'artist') || tags.find(t => t.type === 'tag' && !IGNORE_DISCOVER_TAGS.has(t.name)) || tags[0];
+                    if (!pick || !pick.name) { showToast('No tag metadata found to mute'); return; }
+                    const type = ['artist', 'parody', 'group', 'character', 'language', 'category'].includes(pick.type) ? pick.type : 'tag';
+                    addBlacklistRule(type, pick.name);
+                    applyBlacklistToAllCards(true);
+                    showToast(`Muted ${type}: ${pick.name}`);
+                };
+            }
 
             const copyGroup = menuElement.querySelector('#cm-copy');
             const copyButton = copyGroup.querySelector('.nh-cm-parent');
@@ -11093,7 +11325,16 @@
             { text: 'autoBlurTags', name: 'Auto-blur trigger tags', desc: 'Comma-separated tags that force Privacy Blur on matching cards.', placeholder: 'e.g. gore, ryona' },
             { text: 'translateApiUrl', name: 'Bubble Translate API URL', desc: 'Optional LibreTranslate / OpenAI-compatible endpoint for Tap-to-Translate.', placeholder: 'https://libretranslate.com/translate' },
             { text: 'translateApiKey', name: 'Bubble Translate API Key', desc: 'Optional API key for your translation endpoint.', placeholder: 'Optional key' },
-            { text: 'translateTargetLang', name: 'Bubble Translate target language', desc: '2-letter target language code (e.g. en, es, ja).', placeholder: 'en' }
+            { text: 'translateTargetLang', name: 'Bubble Translate target language', desc: '2-letter target language code (e.g. en, es, ja).', placeholder: 'en' },
+            ['enableSeriesAutoLink', 'Series & Chapter Auto-Linker', 'Search nhentai for next chapters/parts on gallery pages and the reader end prompt.'],
+            ['readerHoldSpeedScroll', 'Hold-to-flip & tap-hold auto-scroll pause', 'Hold left/right edges to rapid-flip pages, or hold in Long-Strip auto-scroll to pause.'],
+            ['readerMagnifierLoupe', 'Reader Magnifier Loupe (hold center)', 'Touch-and-hold the center of a reader page for a 2.5x zoom lens.'],
+            ['showTagAffinityBadge', 'Smart Tag Affinity match badges', 'Show % match pills on cards based on your favorites, ratings, and history.'],
+            ['enableWatchlistBadge', 'Background Watchlist update dot', 'Check saved Watchlist queries every few hours and show a dot when new uploads match.'],
+            { select: 'gesturePadUp', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Up', desc: 'Action for swiping up on the thumb pad.', options: [['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['prev', 'Previous Page'], ['next', 'Next Page'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
+            { select: 'gesturePadDown', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Down', desc: 'Action for swiping down on the thumb pad.', options: [['bottom', 'Scroll to Bottom'], ['top', 'Scroll to Top'], ['prev', 'Previous Page'], ['next', 'Next Page'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
+            { select: 'gesturePadLeft', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Left', desc: 'Action for swiping left on the thumb pad.', options: [['prev', 'Previous Page / Back'], ['next', 'Next Page'], ['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
+            { select: 'gesturePadRight', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Right', desc: 'Action for swiping right on the thumb pad.', options: [['next', 'Next Page'], ['prev', 'Previous Page / Back'], ['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] }
         ]}
     ];
 
@@ -11979,6 +12220,11 @@
     }
 
     function runRouteInit() {
+        if (isReader) {
+            syncCommentsButton();
+            scan();
+            return;
+        }
         captureNativePagination();
         syncQueueView();
         syncCommentsButton();
@@ -12027,16 +12273,41 @@
             pagTplCapturedOnRoute = false;
             cleanupGhostElements();
             checkPage();
+            if (isReader && settings.readerAutoSkipCover) {
+                const rm = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)\/?$/);
+                if (rm && parseInt(rm[2], 10) === 1) {
+                    const gid = rm[1];
+                    let skipDone = false;
+                    try { skipDone = !!sessionStorage.getItem(`nf_skip_${gid}`); } catch (_) {}
+                    const prog = getReadProgress(gid);
+                    const knownTotal = prog?.total || getCachedPageCount(gid) || 0;
+                    if ((!prog || prog.page <= 1) && !skipDone && knownTotal !== 1) {
+                        try { sessionStorage.setItem(`nf_skip_${gid}`, '1'); } catch (_) {}
+                        window.location.replace(`/g/${gid}/2/`);
+                        return;
+                    }
+                }
+            }
             smartNavOnRoute();
 
             runRouteInit();
-            routeTimers.push(setTimeout(runRouteInit, 250), setTimeout(runRouteInit, 600), setTimeout(runRouteInit, 1100));
+            if (!isReader || !document.querySelector(SEL.imageContainer)) {
+                routeTimers.push(setTimeout(runRouteInit, 250), setTimeout(runRouteInit, 600), setTimeout(runRouteInit, 1100));
+            }
         };
 
         const pageHistory = (typeof unsafeWindow !== 'undefined' && unsafeWindow.history) ? unsafeWindow.history : history;
         ['pushState', 'replaceState'].forEach((fn) => {
             const original = pageHistory[fn];
             if (typeof original !== 'function') return;
+            if (fn === 'replaceState') {
+                window.__nfSilentReplaceUrl = (nextUrl) => {
+                    try { original.call(pageHistory, pageHistory.state, '', nextUrl); } catch (_) {}
+                    lastUrl = location.href;
+                    lastPath = location.pathname;
+                    lastRouteKey = location.pathname + location.search;
+                };
+            }
             pageHistory[fn] = function() {
                 const result = original.apply(this, arguments);
                 setTimeout(onRouteChanged, 0);
@@ -12128,11 +12399,13 @@
         let observerPending = false;
         let sawRelevantMutation = false;
         const domObserver = new MutationObserver((mutations) => {
+            if (isReader && lastUrl === location.href && document.querySelector('.nf-reader-menu-toggle') && document.querySelector(SEL.imageContainer)?.dataset.readerInit === '1') return;
             for (let i = 0; i < mutations.length && !sawRelevantMutation; i++) {
                 const m = mutations[i];
                 if (!m.addedNodes.length) continue;
                 const tgt = m.target instanceof Element ? m.target : null;
                 if (tgt && tgt.closest(OWN_UI_SELECTOR)) continue;
+                if (isReader && tgt && !tgt.closest('#content')) continue;
 
                 for (let j = 0; j < m.addedNodes.length; j++) {
                     const n = m.addedNodes[j];
@@ -12276,8 +12549,11 @@
         step(initContextMenu);
         step(() => applyBlacklistToAllCards(true));
         step(initGridQuickFilterBar);
-        step(initContinueShelf);
-        step(nfExtOnScan);
+        const scheduleIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 80));
+        scheduleIdle(() => {
+            step(initContinueShelf);
+            step(nfExtOnScan);
+        });
         step(updateAllMarkers);
     }
 
@@ -13002,7 +13278,7 @@
     async function nfIdbGetPages(gid, total) {
         const db = await nfOpenOfflineDB();
         const blobs = [];
-        await new Promise((resolve, reject) => {
+        await new Promise((resolve) => {
             const tx = db.transaction('pages', 'readonly');
             const store = tx.objectStore('pages');
             let done = 0;
@@ -13149,19 +13425,42 @@
         `;
         const host = ov.querySelector('.nf-offline-reader-pages');
         const urls = [];
+        const imgEls = [];
         blobs.forEach((b, i) => {
+            if (!b) return;
             const u = URL.createObjectURL(b);
             urls.push(u);
             const im = document.createElement('img');
             im.src = u;
+            im.dataset.nfOffPage = String(i + 1);
             im.loading = i < 3 ? 'eager' : 'lazy';
             host.appendChild(im);
+            imgEls.push(im);
         });
+        let offObs = null;
+        if (typeof IntersectionObserver === 'function' && settings.enableReadProgress) {
+            offObs = new IntersectionObserver((entries) => {
+                let topPg = 0;
+                entries.forEach(en => {
+                    if (en.isIntersecting) {
+                        const pg = parseInt(en.target.dataset.nfOffPage, 10) || 0;
+                        if (pg > topPg) topPg = pg;
+                    }
+                });
+                if (topPg > 0) setReadProgress(gid, topPg, blobs.length, title, '', true);
+            }, { root: ov, threshold: 0.35 });
+            imgEls.forEach(im => offObs.observe(im));
+        }
         ov.querySelector('.nf-off-close').onclick = () => {
+            if (offObs) offObs.disconnect();
             urls.forEach(u => URL.revokeObjectURL(u));
             ov.remove();
         };
         document.body.appendChild(ov);
+        const savedProg = settings.enableReadProgress ? getReadProgress(gid) : null;
+        if (savedProg && savedProg.page > 1 && imgEls[savedProg.page - 1]) {
+            requestAnimationFrame(() => imgEls[savedProg.page - 1].scrollIntoView({ block: 'start' }));
+        }
     }
 
     async function openOfflineLibraryModal() {
@@ -13268,6 +13567,39 @@
         });
     }
 
+    let _nfAffinityCache = null;
+    let _nfAffinityTs = 0;
+    function nfGetTagAffinityMap() {
+        if (_nfAffinityCache && (Date.now() - _nfAffinityTs) < 15000) return _nfAffinityCache;
+        const weights = new Map();
+        const addMeta = (meta, w) => {
+            if (!meta || !Array.isArray(meta.tags)) return;
+            meta.tags.forEach(t => {
+                if (!t || !t.name || IGNORE_DISCOVER_TAGS.has(t.name)) return;
+                if (t.type !== 'tag' && t.type !== 'artist' && t.type !== 'parody') return;
+                weights.set(t.name, (weights.get(t.name) || 0) + w);
+            });
+        };
+        favCache.forEach(fid => addMeta(metaCache.get(fid) || metaStoreGet(fid), 3));
+        const ratings = nfExtReadJson(NF_EXT_KEYS.ratings, {});
+        Object.keys(ratings).forEach(gid => { if (ratings[gid] >= 4) addMeta(metaCache.get(gid) || metaStoreGet(gid), ratings[gid]); });
+        readHistoryList.slice(0, 40).forEach(h => { if (h && h.id) addMeta(metaCache.get(String(h.id)) || metaStoreGet(String(h.id)), 1); });
+        _nfAffinityCache = weights;
+        _nfAffinityTs = Date.now();
+        return weights;
+    }
+
+    function nfCleanTitleText(raw) {
+        const str = String(raw || '').trim();
+        if (!str) return '';
+        const cleaned = str
+            .replace(/^(?:\s*(?:\[[^\]]*\]|\([^)]*\))\s*)+/, '')
+            .replace(/(?:\s*(?:\[[^\]]*\]|\([^)]*\))\s*)+$/, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim();
+        return cleaned || str;
+    }
+
     // --- Card Light Enhancements ---
     function nfEnhanceCards() {
         const cards = document.querySelectorAll(`#content ${SEL.gallery}`);
@@ -13278,58 +13610,99 @@
             if (!id) return;
             const meta = metaCache.get(id) || metaStoreGet(id);
 
-            // Clean card titles (reversible)
+            // Clean card titles (reversible, flag-safe)
             const cap = card.querySelector(SEL.caption);
             if (cap) {
+                const textNodes = [...cap.childNodes].filter(n => n.nodeType === 3 && n.nodeValue.trim());
+                const targetNode = textNodes.length === 1 ? textNodes[0] : null;
                 if (settings.cleanCardTitles) {
-                    if (!cap.dataset.nfOrigCap) cap.dataset.nfOrigCap = cap.textContent;
-                    const cleaned = cap.dataset.nfOrigCap.replace(/^\s*(\[[^\]]+\]|\([^)]+\))\s*/g, '').replace(/\s*\[(?:English|Japanese|Chinese|Korean|Translated|Decensored|Uncensored)\]\s*/gi, ' ').trim();
-                    if (cleaned && cap.textContent !== cleaned) cap.textContent = cleaned;
-                } else if (cap.dataset.nfOrigCap && cap.textContent !== cap.dataset.nfOrigCap) {
-                    cap.textContent = cap.dataset.nfOrigCap;
+                    const rawCap = cap.dataset.nfOrigCap || (targetNode ? targetNode.nodeValue : cap.textContent);
+                    if (!cap.dataset.nfOrigCap) cap.dataset.nfOrigCap = rawCap;
+                    const cleaned = nfCleanTitleText(rawCap);
+                    if (cleaned) {
+                        if (targetNode) { if (targetNode.nodeValue.trim() !== cleaned) targetNode.nodeValue = ` ${cleaned}`; }
+                        else if (cap.textContent !== cleaned) cap.textContent = cleaned;
+                    }
+                } else if (cap.dataset.nfOrigCap) {
+                    if (targetNode) { if (targetNode.nodeValue !== cap.dataset.nfOrigCap) targetNode.nodeValue = cap.dataset.nfOrigCap; }
+                    else if (cap.textContent !== cap.dataset.nfOrigCap) cap.textContent = cap.dataset.nfOrigCap;
                 }
             }
 
-            if (card.dataset.nfExtCard === '1') {
-                const existingCode = card.querySelector('.nf-code-pill');
-                if (existingCode) existingCode.style.display = settings.showCodeCopyPill ? '' : 'none';
-                const existingRt = card.querySelector('.nf-readtime-pill');
-                if (existingRt) existingRt.style.display = settings.showReadTimeEstimate ? '' : 'none';
-                return;
-            }
-            card.dataset.nfExtCard = '1';
-
             // One-tap #ID copy pill
-            if (settings.showCodeCopyPill && !card.querySelector('.nf-code-pill')) {
-                const pill = document.createElement('button');
-                pill.type = 'button';
-                pill.className = 'nf-code-pill';
-                pill.textContent = `#${id}`;
-                pill.title = 'Tap to copy gallery code';
-                pill.onclick = (e) => {
-                    stopEvent(e);
-                    copyToClipboard(id);
-                    nfHaptic(12);
-                    showToast(`Copied #${id}`);
-                };
-                card.appendChild(pill);
+            let existingCode = card.querySelector('.nf-code-pill');
+            if (settings.showCodeCopyPill) {
+                if (!existingCode) {
+                    existingCode = document.createElement('button');
+                    existingCode.type = 'button';
+                    existingCode.className = 'nf-code-pill';
+                    existingCode.textContent = `#${id}`;
+                    existingCode.title = 'Tap to copy gallery code';
+                    existingCode.onclick = (e) => {
+                        stopEvent(e);
+                        copyToClipboard(id);
+                        nfHaptic(12);
+                        showToast(`Copied #${id}`);
+                    };
+                    card.appendChild(existingCode);
+                }
+                existingCode.style.display = '';
+            } else if (existingCode) {
+                existingCode.style.display = 'none';
             }
 
             // Estimated read time
             const pages = getCachedPageCount(id) || meta?.total || 0;
-            if (settings.showReadTimeEstimate && pages > 0 && !card.querySelector('.nf-readtime-pill')) {
-                const rt = document.createElement('span');
-                rt.className = 'nf-readtime-pill';
-                rt.textContent = nfFormatReadTime(pages);
-                card.appendChild(rt);
+            let existingRt = card.querySelector('.nf-readtime-pill');
+            if (settings.showReadTimeEstimate && pages > 0) {
+                if (!existingRt) {
+                    existingRt = document.createElement('span');
+                    existingRt.className = 'nf-readtime-pill';
+                    card.appendChild(existingRt);
+                }
+                existingRt.textContent = nfFormatReadTime(pages);
+                existingRt.style.display = '';
+            } else if (existingRt) {
+                existingRt.style.display = 'none';
+            }
+
+            // Smart Tag Affinity badge
+            let existingAff = card.querySelector('.nf-affinity-pill');
+            if (settings.showTagAffinityBadge && meta && Array.isArray(meta.tags)) {
+                const affMap = nfGetTagAffinityMap();
+                let hits = 0, totalW = 0;
+                meta.tags.forEach(t => {
+                    if (!t?.name || IGNORE_DISCOVER_TAGS.has(t.name)) return;
+                    const w = affMap.get(t.name) || 0;
+                    if (w > 0) { hits++; totalW += Math.min(8, w); }
+                });
+                const score = hits ? Math.min(99, Math.round(45 + hits * 11 + totalW * 1.4)) : 0;
+                if (score >= 60) {
+                    if (!existingAff) {
+                        existingAff = document.createElement('span');
+                        existingAff.className = 'nf-affinity-pill';
+                        card.appendChild(existingAff);
+                    }
+                    existingAff.textContent = `${score}%`;
+                    existingAff.title = 'Tag affinity match';
+                    existingAff.style.display = '';
+                } else if (existingAff) {
+                    existingAff.style.display = 'none';
+                }
+            } else if (existingAff) {
+                existingAff.style.display = 'none';
             }
 
             // Auto-blur tags
-            if (blurList.length && meta && Array.isArray(meta.tags)) {
-                const hit = meta.tags.some(t => blurList.includes(String(t.name || '').toLowerCase()));
+            const coverImg = card.querySelector(SEL.coverImage);
+            if (coverImg) {
+                const hit = !!(blurList.length && meta && Array.isArray(meta.tags) && meta.tags.some(t => blurList.includes(String(t.name || '').toLowerCase())));
                 if (hit) {
-                    const img = card.querySelector(SEL.coverImage);
-                    if (img) img.style.filter = 'blur(14px)';
+                    coverImg.style.filter = 'blur(14px)';
+                    coverImg.dataset.nfAutoBlurred = '1';
+                } else if (coverImg.dataset.nfAutoBlurred === '1') {
+                    coverImg.style.filter = '';
+                    delete coverImg.dataset.nfAutoBlurred;
                 }
             }
 
@@ -13355,6 +13728,7 @@
             <button type="button" class="nf-gf-chip nf-gf-mini" data-min="25" data-max="60">Med 25–60p</button>
             <button type="button" class="nf-gf-chip nf-gf-mini" data-min="61" data-max="">Long 60p+</button>
             <button type="button" class="nf-gf-chip nf-gf-mini nf-gf-roulette"><i class="fa fa-dice"></i> Fav Tag</button>
+            <button type="button" class="nf-gf-chip nf-gf-mini nf-gf-foryou"><i class="fa fa-sparkles"></i> For You</button>
             <button type="button" class="nf-gf-chip nf-gf-mini nf-gf-deep"><i class="fa fa-spider"></i> Deep</button>
         `;
         row.querySelectorAll('[data-min]').forEach(btn => {
@@ -13396,6 +13770,12 @@
                 inp.addEventListener('input', () => row.querySelectorAll('[data-min]').forEach(b => b.classList.remove('active')));
             }
         });
+        row.querySelector('.nf-gf-foryou').onclick = () => {
+            const top = [...nfGetTagAffinityMap().entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(e => e[0]);
+            if (!top.length) { showToast('Favorite or read a few galleries first'); return; }
+            const picks = top.sort(() => Math.random() - 0.5).slice(0, 2);
+            window.location.assign(`/search/?q=${encodeURIComponent(picks.map(t => `"${t}"`).join(' '))}`);
+        };
         row.querySelector('.nf-gf-deep').onclick = () => {
             bar.classList.remove('is-open');
             openDeepSearchModal();
@@ -13430,27 +13810,151 @@
     }
 
     // --- Sequel / Anthology Detector on Gallery Page ---
+    function nfNormalizeSeriesTitle(s) {
+        return String(s || '').toLowerCase()
+            .replace(/\[[^\]]+\]|\([^)]+\)|\{[^}]+\}/g, ' ')
+            .replace(/\b(?:vol\.?|volume|ch\.?|chapter|pt\.?|part|ep\.?|episode|no\.?|#)\s*(?:\d+(?:\.\d+)?|[ivx]{1,5})\b/gi, ' ')
+            .replace(/(?:前編|中編|後編|その\d+|第\d+話|\d+話)/g, ' ')
+            .replace(/\b(?:[ivx]{2,5}|\d+(?:\.\d+)?(?:st|nd|rd|th)?)\s*$/gi, ' ')
+            .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9faf]+/g, ' ')
+            .trim();
+    }
+
+    function nfExtractChapterNum(s) {
+        const str = String(s || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').trim();
+        if (/前編/.test(str)) return 1;
+        if (/中編/.test(str)) return 2;
+        if (/後編/.test(str)) return 3;
+        const m = str.match(/(?:vol\.?|volume|ch\.?|chapter|pt\.?|part|ep\.?|episode|no\.?|#|その|第)\s*(\d+(?:\.\d+)?)/i)
+            || str.match(/(\d+)話/i)
+            || str.match(/\b(\d+(?:\.\d+)?)\s*(?:\||$)/);
+        if (m) return parseFloat(m[1]) || 0;
+        const rom = str.match(/(?:vol\.?|volume|ch\.?|chapter|pt\.?|part|ep\.?|episode)\s+(i|ii|iii|iv|v|vi|vii|viii|ix|x)\b|\s+(ii|iii|iv|v|vi|vii|viii|ix|x)\s*(?:\||$)/i);
+        if (rom) {
+            const map = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
+            return map[(rom[1] || rom[2] || '').toLowerCase()] || 0;
+        }
+        return 0;
+    }
+
+    function nfGetCurrentGalleryLangArtist(curId) {
+        let lang = '', artist = '', jpTitle = '';
+        const meta = metaCache.get(String(curId)) || metaStoreGet(String(curId));
+        if (meta && Array.isArray(meta.tags)) {
+            const l = meta.tags.find(t => t.type === 'language' && t.name !== 'translated');
+            const a = meta.tags.find(t => t.type === 'artist');
+            if (l) lang = l.name;
+            if (a) artist = a.name;
+        }
+        if (!lang) {
+            const lEl = [...document.querySelectorAll('#tags a.tag[href*="/language/"] .name')].find(el => el.textContent.trim().toLowerCase() !== 'translated');
+            if (lEl) lang = lEl.textContent.trim().toLowerCase();
+        }
+        if (!artist) {
+            const aEl = document.querySelector('#tags a.tag[href*="/artist/"] .name');
+            if (aEl) artist = aEl.textContent.trim().toLowerCase();
+        }
+        const h2 = document.querySelector('#info h2.title .pretty, #info h2.title');
+        if (h2) jpTitle = h2.textContent.trim();
+        return { lang, artist, jpTitle };
+    }
+
+    async function nfFindNextChapter(curId, rawTitle) {
+        const cleanRaw = String(rawTitle || '').trim();
+        const base = nfNormalizeSeriesTitle(cleanRaw);
+        if (base.length < 4) return null;
+        const cacheKey = `nf_seq4_${curId}`;
+        try {
+            const cached = sessionStorage.getItem(cacheKey);
+            if (cached) return JSON.parse(cached);
+        } catch (_) {}
+        const curNum = nfExtractChapterNum(cleanRaw);
+        const { lang, artist, jpTitle } = nfGetCurrentGalleryLangArtist(curId);
+        const jpBase = jpTitle ? nfNormalizeSeriesTitle(jpTitle) : '';
+        const words = base.split(/\s+/).filter(w => w.length >= 2);
+        const coreWords = (words.length > 5 ? words.slice(0, 5) : words).join(' ') || base;
+        const baseSet = new Set(words);
+        const scoreTitle = (t, b, bSet) => {
+            const cb = nfNormalizeSeriesTitle(t);
+            if (!cb || cb.length < 3 || !b || b.length < 3) return 0;
+            if (cb === b) return 100;
+            if (cb.startsWith(b) || b.startsWith(cb)) return 88;
+            if (cb.includes(b) || b.includes(cb)) return 80;
+            if (bSet && bSet.size >= 2) {
+                const cw = cb.split(/\s+/).filter(w => w.length >= 2);
+                const shared = cw.filter(w => bSet.has(w)).length;
+                const ratio = shared / Math.max(bSet.size, cw.length || 1);
+                if (ratio >= 0.65) return Math.round(ratio * 100);
+            }
+            return 0;
+        };
+        const seenIds = new Set([String(curId)]);
+        const cands = [];
+        const collectItems = (items) => {
+            items.forEach(item => {
+                const sid = String(item.id || '');
+                if (!sid || seenIds.has(sid)) return;
+                const normTitle = normalizeApiGallery(item).title || '';
+                const rawJp = (item.title && typeof item.title === 'object' ? item.title.japanese : '') || item.japanese_title || '';
+                const simEn = scoreTitle(normTitle, base, baseSet);
+                const simJp = jpBase ? scoreTitle(rawJp, jpBase, null) : 0;
+                const sim = Math.max(simEn, simJp);
+                if (sim >= 65) {
+                    seenIds.add(sid);
+                    const num = nfExtractChapterNum(normTitle) || nfExtractChapterNum(rawJp);
+                    cands.push({ id: sid, title: normTitle, num, sim });
+                }
+            });
+        };
+        const langPart = lang ? ` language:${lang}` : '';
+        const queries = [`${coreWords}${langPart}`];
+        if (artist) queries.push(`artist:"${artist}"${langPart}`);
+        if (jpBase && jpBase.length >= 3) queries.push(`${jpBase}${langPart}`);
+
+        try {
+            for (const q of queries) {
+                const res = await apiJson(`/api/v2/search?query=${encodeURIComponent(q)}&page=1`);
+                collectItems(listFromApi(res));
+                if (curNum > 0 && cands.some(c => c.num === curNum + 1)) break;
+                if (pagesFromApi(res) > 1) {
+                    const sec = await apiJson(`/api/v2/search?query=${encodeURIComponent(q)}&page=2`);
+                    collectItems(listFromApi(sec));
+                    if (curNum > 0 && cands.some(c => c.num === curNum + 1)) break;
+                }
+            }
+            cands.sort((a, b) => {
+                const aExact = curNum > 0 && a.num === curNum + 1 ? 1 : 0;
+                const bExact = curNum > 0 && b.num === curNum + 1 ? 1 : 0;
+                if (aExact !== bExact) return bExact - aExact;
+                const aAfter = curNum > 0 && a.num > curNum ? 1 : 0;
+                const bAfter = curNum > 0 && b.num > curNum ? 1 : 0;
+                if (aAfter !== bAfter) return bAfter - aAfter;
+                if (aAfter && bAfter && a.num !== b.num) return a.num - b.num;
+                if (a.sim !== b.sim) return b.sim - a.sim;
+                return a.num - b.num;
+            });
+            const nextCh = (curNum > 0 ? cands.find(c => c.num > curNum) : null) || cands[0] || null;
+            try { sessionStorage.setItem(cacheKey, JSON.stringify(nextCh)); } catch (_) {}
+            return nextCh;
+        } catch (_) { return null; }
+    }
+
     function nfInitSequelBanner() {
         if (!/^\/g\/\d+\/?$/.test(window.location.pathname)) return;
         const curId = window.location.pathname.match(/^\/g\/(\d+)/)?.[1];
         if (!curId || document.querySelector('.nf-sequel-banner')) return;
         const h1 = document.querySelector('#info h1, h1.title');
         if (!h1) return;
-        const norm = (s) => String(s || '').toLowerCase()
-            .replace(/\[[^\]]+\]|\([^)]+\)/g, ' ')
-            .replace(/\b(?:vol\.?|ch\.?|part|ep\.?|episode|#)\s*\d+\b/gi, ' ')
-            .replace(/\d+$/g, ' ')
-            .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9faf]+/g, ' ')
-            .trim();
-        const base = norm(h1.textContent);
-        if (base.length < 6) return;
+        const coreTitle = h1.querySelector('.pretty')?.textContent || h1.textContent;
+        const base = nfNormalizeSeriesTitle(coreTitle);
+        if (base.length < 5) return;
 
         const matches = [];
         const seen = new Set([curId]);
         const checkItem = (id, title, source) => {
             const sid = String(id || '');
             if (!sid || seen.has(sid)) return;
-            if (norm(title) === base) {
+            if (nfNormalizeSeriesTitle(title) === base) {
                 seen.add(sid);
                 matches.push({ id: sid, title: title || `#${sid}`, source });
             }
@@ -13461,13 +13965,23 @@
             const m = metaCache.get(fid) || metaStoreGet(fid);
             if (m && m.title) checkItem(fid, m.title, 'Favorites');
         });
-        if (!matches.length) return;
-
-        const banner = document.createElement('div');
-        banner.className = 'nf-sequel-banner';
-        const first = matches[0];
-        banner.innerHTML = `<span><i class="fa fa-layer-group"></i> Related in <strong>${escHtml(first.source)}</strong> (${matches.length}):</span> <a href="/g/${escHtml(first.id)}/">${escHtml(first.title.slice(0, 65))}</a>`;
-        h1.insertAdjacentElement('afterend', banner);
+        if (matches.length) {
+            const banner = document.createElement('div');
+            banner.className = 'nf-sequel-banner';
+            const first = matches[0];
+            banner.innerHTML = `<span><i class="fa fa-layer-group"></i> Related in <strong>${escHtml(first.source)}</strong> (${matches.length}):</span> <a href="/g/${escHtml(first.id)}/">${escHtml(first.title.slice(0, 65))}</a>`;
+            h1.insertAdjacentElement('afterend', banner);
+            return;
+        }
+        if (settings.enableSeriesAutoLink) {
+            nfFindNextChapter(curId, coreTitle).then(ch => {
+                if (!ch || !h1.isConnected || document.querySelector('.nf-sequel-banner')) return;
+                const banner = document.createElement('div');
+                banner.className = 'nf-sequel-banner';
+                banner.innerHTML = `<span><i class="fa fa-step-forward"></i> Next Chapter:</span> <a href="/g/${escHtml(ch.id)}/">${escHtml(ch.title.slice(0, 65))}</a>`;
+                h1.insertAdjacentElement('afterend', banner);
+            }).catch(() => {});
+        }
     }
 
     // --- Gallery Page Export & Offline Buttons ---
@@ -13502,12 +14016,23 @@
         const curPage = parseInt(pageStr, 10) || 1;
         nfRecordPaceOnPage();
 
-        // Auto-skip cover on page 1 for unread galleries
-        let skipDone = false; try { skipDone = !!sessionStorage.getItem(`nf_skip_${gid}`); } catch (_) {}
-        if (settings.readerAutoSkipCover && curPage === 1 && !getReadProgress(gid) && !skipDone) {
-            try { sessionStorage.setItem(`nf_skip_${gid}`, '1'); } catch (_) {}
-            window.location.replace(`/g/${gid}/2/`);
-            return;
+        if (settings.readerAutoSkipCover && curPage === 1) {
+            let skipDone = false;
+            try { skipDone = !!sessionStorage.getItem(`nf_skip_${gid}`); } catch (_) {}
+            const prog = getReadProgress(gid);
+            const knownTotal = prog?.total
+                || parsePageTotal(document.querySelector('.reader-pagination .num-pages, .num-pages')?.textContent || '')
+                || getCachedPageCount(gid)
+                || 0;
+            if ((!prog || prog.page <= 1) && !skipDone && knownTotal !== 1) {
+                try { sessionStorage.setItem(`nf_skip_${gid}`, '1'); } catch (_) {}
+                if (!settings.readerLongStrip && typeof window.__nfInstantStep === 'function') {
+                    window.__nfInstantStep(true, 2);
+                } else {
+                    window.location.replace(`/g/${gid}/2/`);
+                }
+                return;
+            }
         }
 
         const ic = document.querySelector(SEL.imageContainer);
@@ -13583,7 +14108,11 @@
                         const targetPg = parseInt(rng.value, 10) || 1;
                         if (Math.abs(targetPg - curPage) > 5) nfReaderPrevJumpPage = curPage;
                         pop.remove();
-                        window.location.assign(`/g/${gid}/${targetPg}/`);
+                        if (!settings.readerLongStrip && typeof window.__nfInstantStep === 'function') {
+                            window.__nfInstantStep(true, targetPg);
+                        } else {
+                            window.location.assign(`/g/${gid}/${targetPg}/`);
+                        }
                     };
                     document.body.appendChild(pop);
                     const dismissPop = (ev) => {
@@ -13631,33 +14160,20 @@
             }
         }
 
-        // Split Wide Landscape Scans
+        // WebGL Sharpen / Auto-Crop / Ambient Tint (runs before Split-Wide when Auto-Crop is active)
         const mainImg = ic?.querySelector('img:not(.nf-long-strip-img)');
-        if (mainImg && settings.readerSplitWide && window.innerWidth < window.innerHeight) {
-            const applySplit = () => {
-                if (mainImg.naturalWidth > mainImg.naturalHeight * 1.2 && !ic.querySelector('.nf-split-bar')) {
-                    const wrap = document.createElement('div');
-                    wrap.className = 'nf-split-wrap';
-                    mainImg.parentNode.insertBefore(wrap, mainImg);
-                    wrap.appendChild(mainImg);
-                    mainImg.classList.add(settings.readerTapDirection === 'rtl' ? 'nf-split-right' : 'nf-split-left');
-                    const sb = document.createElement('div');
-                    sb.className = 'nf-split-bar';
-                    sb.innerHTML = `<button type="button" class="nf-btn nf-btn-ghost nf-sp-l">Left Half</button><button type="button" class="nf-btn nf-btn-ghost nf-sp-r">Right Half</button><button type="button" class="nf-btn nf-btn-ghost nf-sp-full">Full</button>`;
-                    sb.querySelector('.nf-sp-l').onclick = () => { mainImg.classList.remove('nf-split-right'); mainImg.classList.add('nf-split-left'); };
-                    sb.querySelector('.nf-sp-r').onclick = () => { mainImg.classList.remove('nf-split-left'); mainImg.classList.add('nf-split-right'); };
-                    sb.querySelector('.nf-sp-full').onclick = () => { mainImg.classList.remove('nf-split-left', 'nf-split-right'); };
-                    wrap.insertAdjacentElement('afterend', sb);
-                }
-            };
-            if (mainImg.complete) applySplit();
-            else mainImg.addEventListener('load', applySplit, { once: true });
-        }
-
-        // WebGL Sharpen / Auto-Crop / Ambient Tint (CORS-safe via GM_xmlhttpRequest blob)
         if (mainImg && (settings.readerWebglSharpen || settings.readerAutoCrop || settings.readerAmbientTint) && !mainImg.dataset.nfGpuProcessed) {
             mainImg.dataset.nfGpuProcessed = '1';
             nfProcessReaderImageEffects(mainImg);
+        } else if (mainImg && settings.readerSplitWide && window.innerWidth < window.innerHeight) {
+            const activeView = ic.querySelector('.nf-gl-view');
+            if (activeView) {
+                nfApplySplitWide(activeView, ic);
+            } else if (mainImg.complete) {
+                nfApplySplitWide(mainImg, ic);
+            } else {
+                mainImg.addEventListener('load', () => nfApplySplitWide(mainImg, ic), { once: true });
+            }
         }
 
         // Extra tools in Reader Drawer
@@ -13699,6 +14215,25 @@
                 applySettings();
             }
         }
+    }
+
+    function nfApplySplitWide(el, ic) {
+        if (!el || !ic || !settings.readerSplitWide || window.innerWidth >= window.innerHeight) return;
+        const w = el.tagName === 'CANVAS' ? el.width : el.naturalWidth;
+        const h = el.tagName === 'CANVAS' ? el.height : el.naturalHeight;
+        if (!w || !h || w <= h * 1.2 || ic.querySelector('.nf-split-bar')) return;
+        const wrap = document.createElement('div');
+        wrap.className = 'nf-split-wrap';
+        el.parentNode.insertBefore(wrap, el);
+        wrap.appendChild(el);
+        el.classList.add(settings.readerTapDirection === 'rtl' ? 'nf-split-right' : 'nf-split-left');
+        const sb = document.createElement('div');
+        sb.className = 'nf-split-bar';
+        sb.innerHTML = `<button type="button" class="nf-btn nf-btn-ghost nf-sp-l">Left Half</button><button type="button" class="nf-btn nf-btn-ghost nf-sp-r">Right Half</button><button type="button" class="nf-btn nf-btn-ghost nf-sp-full">Full</button>`;
+        sb.querySelector('.nf-sp-l').onclick = () => { el.classList.remove('nf-split-right'); el.classList.add('nf-split-left'); };
+        sb.querySelector('.nf-sp-r').onclick = () => { el.classList.remove('nf-split-left'); el.classList.add('nf-split-right'); };
+        sb.querySelector('.nf-sp-full').onclick = () => { el.classList.remove('nf-split-left', 'nf-split-right'); };
+        wrap.insertAdjacentElement('afterend', sb);
     }
 
     let nfSharedGl = null;
@@ -13758,6 +14293,7 @@
             view.height = res.h;
             view.getContext('2d').drawImage(res.bmp, 0, 0);
             img.style.display = 'none';
+            nfApplySplitWide(view, img.closest(SEL.imageContainer));
             return true;
         }
         return false;
@@ -13897,6 +14433,9 @@
                 view.height = res.h;
                 view.getContext('2d').drawImage(res.bmp, 0, 0);
                 img.style.display = 'none';
+                nfApplySplitWide(view, img.closest(SEL.imageContainer));
+            } else if (settings.readerSplitWide) {
+                nfApplySplitWide(img, img.closest(SEL.imageContainer));
             }
         } catch (_) {
             if (img && img.isConnected) {
@@ -13908,22 +14447,59 @@
 
     function nfEnableBubbleTranslateTap(ic) {
         if (!ic) return;
-        showToast('Tap any speech bubble to translate');
+        ic.dataset.nfTranslateArmed = '1';
+        showToast('Tap any speech bubble to crop & translate');
         const handler = async (e) => {
+            delete ic.dataset.nfTranslateArmed;
             ic.removeEventListener('click', handler, true);
             stopEvent(e);
             const rect = ic.getBoundingClientRect();
             const relX = e.clientX - rect.left;
             const relY = e.clientY - rect.top;
-            const text = window.prompt('Paste/enter text from bubble to translate (or leave empty to test endpoint):', '');
+            let cropDataUrl = '';
+            try {
+                const glCanvas = ic.querySelector('.nf-gl-view');
+                const mainImg = ic.querySelector('img:not(.nf-long-strip-img):not(.nf-spread-companion)');
+                const disp = (glCanvas && glCanvas.style.display !== 'none') ? glCanvas : mainImg;
+                if (disp) {
+                    const dr = disp.getBoundingClientRect();
+                    if (dr.width > 0 && dr.height > 0) {
+                        let srcBmp = null;
+                        if (disp.tagName === 'CANVAS') {
+                            srcBmp = disp;
+                        } else if (disp.src) {
+                            const blob = await nfFetchBlobCors(disp.src);
+                            srcBmp = await createImageBitmap(blob);
+                        }
+                        if (srcBmp) {
+                            const natW = srcBmp.width || disp.naturalWidth;
+                            const natH = srcBmp.height || disp.naturalHeight;
+                            const sx = Math.round(((e.clientX - dr.left) / dr.width) * natW);
+                            const sy = Math.round(((e.clientY - dr.top) / dr.height) * natH);
+                            const cw = Math.min(260, Math.round(natW * 0.28));
+                            const ch = Math.min(180, Math.round(natH * 0.22));
+                            const rx = Math.max(0, Math.min(natW - cw, sx - Math.round(cw / 2)));
+                            const ry = Math.max(0, Math.min(natH - ch, sy - Math.round(ch / 2)));
+                            const c = document.createElement('canvas');
+                            c.width = cw;
+                            c.height = ch;
+                            c.getContext('2d').drawImage(srcBmp, rx, ry, cw, ch, 0, 0, cw, ch);
+                            cropDataUrl = c.toDataURL('image/jpeg', 0.88);
+                            if (typeof srcBmp.close === 'function') srcBmp.close();
+                        }
+                    }
+                }
+            } catch (_) {}
+
+            const text = window.prompt('Enter bubble text (or leave empty to send cropped image to API):', '');
             if (text === null) return;
             let result = text;
-            if (settings.translateApiUrl && text.trim()) {
+            if (settings.translateApiUrl && (text.trim() || cropDataUrl)) {
                 try {
                     const res = await fetch(settings.translateApiUrl, {
                         method: 'POST',
                         headers: Object.assign({ 'Content-Type': 'application/json' }, settings.translateApiKey ? { Authorization: `Bearer ${settings.translateApiKey}` } : {}),
-                        body: JSON.stringify({ q: text, source: 'auto', target: settings.translateTargetLang || 'en', format: 'text' })
+                        body: JSON.stringify({ q: text, imageDataUrl: cropDataUrl || undefined, source: 'auto', target: settings.translateTargetLang || 'en', format: 'text' })
                     });
                     const data = await res.json();
                     result = data.translatedText || data.choices?.[0]?.message?.content || result;
@@ -13931,9 +14507,17 @@
             }
             const bubble = document.createElement('div');
             bubble.className = 'nf-translate-bubble';
-            bubble.style.left = `${Math.max(8, Math.min(rect.width - 200, relX - 80))}px`;
+            bubble.style.left = `${Math.max(8, Math.min(rect.width - 220, relX - 80))}px`;
             bubble.style.top = `${Math.max(8, relY - 30)}px`;
-            bubble.textContent = result || '(No text entered)';
+            if (cropDataUrl) {
+                const preview = document.createElement('img');
+                preview.className = 'nf-translate-crop';
+                preview.src = cropDataUrl;
+                bubble.appendChild(preview);
+            }
+            const txtEl = document.createElement('div');
+            txtEl.textContent = result || (cropDataUrl ? 'Cropped (configure Translate API for OCR)' : '(No text entered)');
+            bubble.appendChild(txtEl);
             bubble.onclick = () => bubble.remove();
             ic.style.position = 'relative';
             ic.appendChild(bubble);
@@ -14114,7 +14698,42 @@
     }
 
     // --- Followed Artists & Query Watchlist ---
+    function nfCheckWatchlistUpdatesIdle() {
+        if (!settings.enableWatchlistBadge) {
+            document.getElementById('nf-settings-btn')?.classList.remove('nf-wl-has-new');
+            return;
+        }
+        const list = nfExtReadJson(NF_EXT_KEYS.watchlist, []);
+        if (!list.length) return;
+        let lastChk = 0;
+        try { lastChk = parseInt(localStorage.getItem('nhentai_flow_wl_last_check') || '0', 10) || 0; } catch (_) {}
+        if (Date.now() - lastChk < 3 * 60 * 60 * 1000) {
+            try {
+                if (localStorage.getItem('nhentai_flow_wl_has_new') === '1') {
+                    document.getElementById('nf-settings-btn')?.classList.add('nf-wl-has-new');
+                }
+            } catch (_) {}
+            return;
+        }
+        try { localStorage.setItem('nhentai_flow_wl_last_check', String(Date.now())); } catch (_) {}
+        (async () => {
+            let anyNew = false;
+            for (const item of list.slice(0, 2)) {
+                try {
+                    const res = await apiJson(`/api/v2/search?query=${encodeURIComponent(item.q)}&page=1`);
+                    const top = listFromApi(res)[0];
+                    const topId = top ? String(top.id || '') : '';
+                    if (topId && item.lastTopId && topId !== String(item.lastTopId)) anyNew = true;
+                } catch (_) {}
+            }
+            try { localStorage.setItem('nhentai_flow_wl_has_new', anyNew ? '1' : '0'); } catch (_) {}
+            document.getElementById('nf-settings-btn')?.classList.toggle('nf-wl-has-new', anyNew);
+        })();
+    }
+
     function openWatchlistModal() {
+        try { localStorage.setItem('nhentai_flow_wl_has_new', '0'); } catch (_) {}
+        document.getElementById('nf-settings-btn')?.classList.remove('nf-wl-has-new');
         const list = nfExtReadJson(NF_EXT_KEYS.watchlist, []);
         const modal = document.createElement('div');
         modal.className = 'nf-modal-overlay active';
@@ -14459,17 +15078,39 @@
                 settings.privacyBlur = !settings.privacyBlur; saveSettings(); applySettings(); showToast(settings.privacyBlur ? 'Privacy blur ON' : 'Privacy blur OFF');
                 return;
             }
-            if (Math.abs(dx) > Math.abs(dy)) {
-                if (dx > 0) {
+            const runPadAction = (act) => {
+                if (!act || act === 'none') return;
+                if (act === 'top') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+                if (act === 'bottom') { window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }); return; }
+                if (act === 'fullscreen' && isReader) { toggleReaderFullscreen(); return; }
+                if (act === 'bookmark' && isReader) {
+                    const bm = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/);
+                    if (bm) togglePageBookmark(bm[1], parseInt(bm[2], 10) || 1);
+                    return;
+                }
+                if (act === 'tags' && isReader) {
+                    const tm = window.location.pathname.match(/^\/g\/(\d+)/);
+                    if (tm) openInReaderTagsModal(tm[1]);
+                    return;
+                }
+                const goNext = act === 'next';
+                if (isReader && !settings.readerLongStrip && typeof window.__nfInstantStep === 'function') {
+                    window.__nfInstantStep(goNext);
+                    return;
+                }
+                if (goNext) {
                     const nxt = document.querySelector('a.next, .btn-next-queue');
-                    if (nxt) nxt.click();
+                    if (nxt && !nxt.classList.contains('disabled')) nxt.click();
                 } else {
                     const prv = document.querySelector('a.previous');
-                    if (prv) prv.click();
+                    if (prv && !prv.classList.contains('disabled')) prv.click();
                     else history.back();
                 }
+            };
+            if (Math.abs(dx) > Math.abs(dy)) {
+                runPadAction(dx > 0 ? (settings.gesturePadRight || 'next') : (settings.gesturePadLeft || 'prev'));
             } else {
-                window.scrollTo({ top: dy < 0 ? 0 : document.documentElement.scrollHeight, behavior: 'smooth' });
+                runPadAction(dy < 0 ? (settings.gesturePadUp || 'top') : (settings.gesturePadDown || 'bottom'));
             }
         }, { passive: true });
         document.body.appendChild(pad);
@@ -14499,20 +15140,22 @@
     }
 
     function nfExtOnScan() {
-        if (!isReader) {
-            const pill = document.getElementById('nf-strip-page-pill');
-            if (pill) pill.remove();
-        }
         nfApplyStealthTabMode();
         nfInitPrivacyPinLock();
+        if (isReader) {
+            nfInitReaderEnhancements();
+            nfInitGesturePad();
+            return;
+        }
+        const pill = document.getElementById('nf-strip-page-pill');
+        if (pill) pill.remove();
         nfInitRecentSearchChips();
         nfEnhanceCards();
         nfInjectQuickFilterExtras();
         nfEnhanceLoadMoreBtn();
         nfInitSequelBanner();
         nfInjectGalleryExportButtons();
-        nfInitReaderEnhancements();
-        nfInitGesturePad();
+        nfCheckWatchlistUpdatesIdle();
     }
 
     function boot() {
@@ -14541,12 +15184,31 @@
             if (settings.enableQueue && !document.querySelector('.queue-dock')) {
                 try { initQueueWidget(); } catch (err) { console.error('[NHentai Flow] queue retry failed:', err); }
             }
-            if (hasUnsyncedCards() || !document.getElementById('nf-settings-btn')) runRouteInit();
+            if ((!isReader && hasUnsyncedCards()) || !document.getElementById('nf-settings-btn')) runRouteInit();
         }, delay));
     }
 
     const startScript = () => {
         try { checkPage(); } catch (err) { console.error('[NHentai Flow] checkPage failed:', err); }
+        if (isReader) {
+            const rm = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/);
+            if (rm) {
+                const gid = rm[1];
+                const curPage = parseInt(rm[2], 10) || 1;
+                if (settings.readerAutoSkipCover && curPage === 1) {
+                    let skipDone = false;
+                    try { skipDone = !!sessionStorage.getItem(`nf_skip_${gid}`); } catch (_) {}
+                    const prog = getReadProgress(gid);
+                    const knownTotal = prog?.total || getCachedPageCount(gid) || 0;
+                    if ((!prog || prog.page <= 1) && !skipDone && knownTotal !== 1) {
+                        try { sessionStorage.setItem(`nf_skip_${gid}`, '1'); } catch (_) {}
+                        window.location.replace(`/g/${gid}/2/`);
+                        return;
+                    }
+                }
+                getMeta(gid, false, { wait: true }).catch(() => {});
+            }
+        }
         try { applySettings(); } catch (err) { console.error('[NHentai Flow] applySettings failed:', err); }
         boot();
     };
