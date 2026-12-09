@@ -4,8 +4,8 @@
 // @version      4.5.9 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
-// @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
-// @supportURL   https://greasyfork.org/en/scripts/608908-nhentai-flow/feedback
+// @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
+// @supportURL   https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy/feedback
 // @downloadURL  https://raw.githubusercontent.com/ortabinkilng/nh-flow-mobile/main/Nhentai.user.js
 // @updateURL    https://raw.githubusercontent.com/ortabinkilng/nh-flow-mobile/main/Nhentai.user.js
 // @match        *://nhentai.net/*
