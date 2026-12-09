@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.5.3 Mobile
+// @version      4.5.4 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -15739,8 +15739,13 @@
             const all = [];
             for (let p = 1; p <= maxP; p++) {
                 try {
-                    const data = await apiJson(`/api/v2/galleries/search?query=${encodeURIComponent(q || 'english')}&page=${p}`);
-                    const list = Array.isArray(data?.result) ? data.result : [];
+                    const data = await apiJson(`/api/v2/search?query=${encodeURIComponent(q || 'english')}&page=${p}`);
+                    const list = listFromApi(data).map(g => ({
+                        id: String(g.id || ''),
+                        title: String(g.english_title || g.japanese_title || g.title?.english || g.title?.pretty || `#${g.id}`),
+                        pages: Number(g.num_pages) || 0,
+                        tags: (g.tags || []).map(t => String(t.name || '').toLowerCase())
+                    })).filter(g => g.id);
                     all.push(...list);
                     resBox.innerHTML = `<div style="color:#aaa;font-size:12px;">Crawled page ${p}/${maxP} (${all.length} galleries)...</div>`;
                     await new Promise(r => setTimeout(r, 350));
@@ -15764,9 +15769,9 @@
                 return title.includes(term) || tags.some(t => t.includes(term));
             };
             const filtered = all.filter(g => {
-                const title = String(g.title?.english || g.title?.pretty || g.title?.japanese || '').toLowerCase();
-                const tags = (g.tags || []).map(t => String(t.name || '').toLowerCase());
-                const pages = Number(g.num_pages) || 0;
+                const title = String(g.title || '').toLowerCase();
+                const tags = g.tags || [];
+                const pages = Number(g.pages) || 0;
                 const gid = String(g.id || '');
                 return andGroups.every(grp => {
                     const orParts = grp.split(/\s+or\s+/i).map(s => s.trim()).filter(Boolean);
@@ -15774,7 +15779,7 @@
                 });
             });
             resBox.innerHTML = filtered.length
-                ? filtered.slice(0, 80).map(g => `<a href="/g/${g.id}/" style="display:flex;justify-content:space-between;padding:7px 9px;background:#202026;border-radius:7px;color:#eee;font-size:12.5px;text-decoration:none;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(g.title?.pretty || g.title?.english || `#${g.id}`)}</span><span style="color:#999;margin-left:8px;">${g.num_pages || '?'}p</span></a>`).join('')
+                ? filtered.slice(0, 80).map(g => `<a href="/g/${g.id}/" style="display:flex;justify-content:space-between;padding:7px 9px;background:#202026;border-radius:7px;color:#eee;font-size:12.5px;text-decoration:none;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(g.title || `#${g.id}`)}</span><span style="color:#999;margin-left:8px;">${g.pages || '?'}p</span></a>`).join('')
                 : '<div style="color:#888;font-size:12px;">No matches found.</div>';
         };
         document.body.appendChild(modal);
@@ -15862,9 +15867,9 @@
                     try {
                         const wq = w.q || w.query || '';
                         if (!wq) continue;
-                        const data = await apiJson(`/api/v2/galleries/search?query=${encodeURIComponent(wq)}&page=1`);
-                        const top = data?.result?.[0];
-                        if (top) hits.push({ q: wq, id: top.id, title: top.title?.pretty || top.title?.english || `#${top.id}` });
+                        const data = await apiJson(`/api/v2/search?query=${encodeURIComponent(wq)}&page=1`);
+                        const top = listFromApi(data)[0];
+                        if (top) hits.push({ q: wq, id: top.id, title: top.english_title || top.japanese_title || top.title?.pretty || top.title?.english || `#${top.id}` });
                     } catch (_) {}
                 }
                 feed.innerHTML = hits.map(h => `<a href="/g/${h.id}/" style="padding:6px 8px;background:#1a1a20;border-radius:6px;color:#eee;font-size:12px;text-decoration:none;"><strong>${escHtml(h.q)}:</strong> ${escHtml(h.title)}</a>`).join('') || '<div style="color:#888;font-size:12px;">No updates found.</div>';
