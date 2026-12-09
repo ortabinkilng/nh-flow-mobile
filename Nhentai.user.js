@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.5.5 Mobile
+// @version      4.5.6 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -139,7 +139,11 @@
         enableCardQuickPeek: true,
         enableStandaloneHideRead: true,
         showParodyWorksStrip: false,
-        debugLogs: false
+        debugLogs: false,
+        enableBreakReminder: true,
+        enableSpoilerShield: false,
+        enableSaveDataLean: true,
+        readerSleepTimerMin: 0
     };
 
     const NUM_LIMITS = {
@@ -161,7 +165,8 @@
         readerNextChapterAutoSec: [0, 10, 1],
         readerNightStartHour: [18, 23, 1],
         readerNightEndHour: [4, 9, 1],
-        readerNightBrightness: [30, 90, 5]
+        readerNightBrightness: [30, 90, 5],
+        readerSleepTimerMin: [0, 120, 1]
     };
 
     function numSetting(key) {
@@ -1544,6 +1549,8 @@
             return;
         }
 
+        const shieldedShelfIds = nfComputeSpoilerShieldIds(items, it => (it.total > 0 && it.page >= it.total) ? 'completed' : 'progress');
+
         const shelf = existing || document.createElement('section');
         shelf.id = 'nf-continue-shelf';
         shelf.className = 'nf-continue-shelf';
@@ -1562,13 +1569,15 @@
                     const cover = coverSrc
                         ? `<img src="${coverSrc}" alt="" loading="lazy">`
                         : '<span class="nf-cs-cover-fallback"><i class="fa fa-book"></i></span>';
-                    return `<a class="nf-cs-item" href="${escHtml(href)}"${settings.openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : ''} title="${escHtml(item.title)}">
+                    return `<a class="nf-cs-item${shieldedShelfIds.has(item.id) ? ' nf-spoiler-shield' : ''}" href="${escHtml(href)}"${settings.openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : ''} title="${escHtml(item.title)}">
                         <span class="nf-cs-cover">${cover}</span>
                         <span class="nf-cs-info">
                             <span class="nf-cs-name">${escHtml(settings.cleanCardTitles && typeof nfCleanTitleText === "function" ? nfCleanTitleText(item.title) : item.title)}</span>
                             <span class="nf-cs-progress">Page ${item.page}${item.total ? ` / ${item.total}` : ''}</span>
                         </span>
                         <span class="nf-cs-bar"><span style="width:${pct}%"></span></span>
+                        <button type="button" class="nf-cs-peek" data-peek-id="${escHtml(item.id)}" title="Quick peek" aria-label="Quick peek #${escHtml(item.id)}"><i class="fa fa-eye"></i></button>
+                        ${shieldedShelfIds.has(item.id) ? '<span class="nf-spoiler-badge">Spoiler</span>' : ''}
                     </a>`;
                 }).join('')}
             </div>
@@ -1582,6 +1591,25 @@
                 firstContainer.parentNode.insertBefore(shelf, firstContainer);
             }
         }
+
+        shelf.querySelectorAll('.nf-cs-item.nf-spoiler-shield').forEach(el => {
+            el.addEventListener('click', (e) => {
+                if (!el.classList.contains('nf-spoiler-revealed')) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    el.classList.add('nf-spoiler-revealed');
+                }
+            }, true);
+        });
+
+        shelf.querySelectorAll('.nf-cs-peek').forEach(btn => {
+            btn.onclick = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const peekItem = items.find(x => String(x.id) === String(btn.dataset.peekId));
+                if (peekItem) nfOpenPeekForInfo({ gid: peekItem.id, title: peekItem.title, href: `/g/${peekItem.id}/`, coverUrl: peekItem.coverUrl });
+            };
+        });
 
         shelf.querySelectorAll('.nf-cs-cover img').forEach(img => {
             img.addEventListener('error', () => {
@@ -2866,6 +2894,62 @@
         }
         .nf-toast.is-visible { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+        /* --- UNDO / BREAK BARS --- */
+        #nf-undo-bar, #nf-break-bar {
+            position: fixed; left: 50%; bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+            transform: translateX(-50%); z-index: 1000001; display: flex; align-items: center; gap: 10px;
+            background: #23232b; color: #fff; border: 1px solid var(--nf-accent, #ed2553); border-radius: 8px;
+            padding: 8px 10px 8px 14px; font-size: 13px; max-width: calc(100vw - 24px); box-sizing: border-box;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.65);
+        }
+        #nf-undo-bar .nf-btn, #nf-break-bar .nf-btn { min-height: 32px; padding: 4px 12px; white-space: nowrap; }
+
+        /* --- PEEK BUTTONS (queue / history / shelf) --- */
+        .nf-q-peek-btn {
+            position: absolute; left: 6px; top: 32px; z-index: 15; width: 26px; height: 26px; min-height: 26px; padding: 0;
+            display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 50%;
+            background: rgba(16,16,22,.85); color: #fff; font-size: 11px; cursor: pointer;
+        }
+        .nf-q-card-peek-btn {
+            background: rgba(24, 24, 24, 0.88); color: #fff; border: none; border-radius: 4px;
+            min-width: 26px; height: 26px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center;
+            font-size: 11px; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+        }
+        .nf-q-card-peek-btn:hover { background: #5b26ed; }
+        .nf-hist-peek-btn {
+            flex: 0 0 auto; width: 32px; height: 32px; min-height: 32px; padding: 0; border: none; border-radius: 6px;
+            background: #333; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 13px;
+        }
+        .nf-hist-peek-btn:hover { background: #5b26ed; }
+        .nf-cs-item { position: relative; }
+        .nf-cs-peek {
+            position: absolute; right: 4px; top: 4px; z-index: 5; width: 26px; height: 26px; min-height: 26px; padding: 0;
+            display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 50%;
+            background: rgba(16,16,22,.85); color: #fff; font-size: 11px; cursor: pointer;
+        }
+
+        /* --- SPOILER SHIELD --- */
+        .queue-item.nf-spoiler-shield:not(.nf-spoiler-revealed) .cover-link img { filter: blur(7px) saturate(.55); }
+        .gallery.nf-spoiler-shield:not(.nf-spoiler-revealed) .cover img { filter: blur(7px) saturate(.55); }
+        .gallery.nf-spoiler-shield:not(.nf-spoiler-revealed) .caption { filter: blur(4px); }
+        .nf-cs-item.nf-spoiler-shield:not(.nf-spoiler-revealed) img,
+        .nf-cs-item.nf-spoiler-shield:not(.nf-spoiler-revealed) .nf-cs-name { filter: blur(4px) saturate(.6); }
+        .nf-spoiler-badge {
+            position: absolute; left: 6px; bottom: 6px; z-index: 20; pointer-events: none;
+            background: rgba(16,16,22,.88); color: #ffd166; border: 1px solid rgba(255,209,102,.5);
+            font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; letter-spacing: .04em;
+        }
+        .nf-cs-item .nf-spoiler-badge { bottom: auto; top: 32px; }
+
+        /* --- FILMSTRIP BOOKMARK MARKERS --- */
+        .nf-fs-thumb { position: relative; }
+        .nf-fs-thumb.is-bookmarked { box-shadow: inset 0 0 0 2px var(--nf-accent, #ed2553); }
+        .nf-fs-bm { position: absolute; top: 1px; right: 3px; color: #ffd166; font-size: 11px; text-shadow: 0 1px 3px #000; z-index: 2; }
+
+        /* --- SLEEP TIMER DIM --- */
+        #image-container { transition: filter .4s ease; }
+        body.nf-sleep-dim #image-container { filter: brightness(.55); }
+
         /* --- HISTORY LIST IN MODAL --- */
         .nf-hist-item {
             display: flex; align-items: center; gap: 8px; padding: 8px;
@@ -3798,6 +3882,62 @@
         toastTimer = setTimeout(() => toast.classList.remove('is-visible'), duration);
     }
 
+    let undoBarTimer = null;
+    function showUndoToast(msg, onUndo, duration = 6000) {
+        if (!document.body) return;
+        let bar = document.getElementById('nf-undo-bar');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'nf-undo-bar';
+            bar.setAttribute('role', 'status');
+            document.body.appendChild(bar);
+        }
+        bar.innerHTML = '';
+        const label = document.createElement('span');
+        label.textContent = String(msg || '');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'nf-btn nf-btn-primary';
+        btn.textContent = 'Undo';
+        btn.onclick = () => {
+            clearTimeout(undoBarTimer);
+            bar.remove();
+            try { onUndo && onUndo(); } catch (e) { console.error('[NHentai Flow] undo failed:', e); }
+        };
+        bar.append(label, btn);
+        clearTimeout(undoBarTimer);
+        undoBarTimer = setTimeout(() => { if (bar.isConnected) bar.remove(); }, duration);
+    }
+
+    function nfQueueSnapshot() {
+        try { return JSON.parse(JSON.stringify(readingQueue || [])); } catch (_) { return Array.isArray(readingQueue) ? readingQueue.slice() : []; }
+    }
+
+    function nfRestoreQueueSnapshot(snapshot) {
+        readingQueue = Array.isArray(snapshot) ? snapshot : [];
+        rebuildQueueSet();
+        saveQueue();
+        if (isQueueView()) renderQueuePage();
+    }
+
+    function nfRemoveQueueItems(idSet, label) {
+        const ids = new Set([...idSet].map(String));
+        if (!ids.size) return 0;
+        const snapshot = nfQueueSnapshot();
+        const before = readingQueue.length;
+        readingQueue = readingQueue.filter(it => !ids.has(String(it.id)));
+        const removed = before - readingQueue.length;
+        if (removed <= 0) return 0;
+        rebuildQueueSet();
+        saveQueue();
+        if (isQueueView()) renderQueuePage();
+        showUndoToast(`${label || 'Removed'} ${removed} item${removed === 1 ? '' : 's'}`, () => {
+            nfRestoreQueueSnapshot(snapshot);
+            showToast('Queue restored');
+        });
+        return removed;
+    }
+
     let queuePageFilterQuery = '';
     let queuePageFilterStatus = 'all';
     let dockFilterFolder = 'all';
@@ -3959,21 +4099,122 @@
     function removeCompletedFromQueue() {
         const before = readingQueue.length;
         if (!before) return 0;
-        readingQueue = readingQueue.filter(item => {
+        const completedIds = new Set();
+        readingQueue.forEach(item => {
             const prog = getReadProgress(item.id);
             const meta = metaCache.get(String(item.id)) || metaStoreGet(String(item.id));
             const total = (prog && prog.total) || (meta && meta.total) || 0;
-            return !(prog && total > 0 && prog.page >= total);
+            if (prog && total > 0 && prog.page >= total) completedIds.add(String(item.id));
         });
-        const removed = before - readingQueue.length;
-        if (removed > 0) {
-            saveQueue();
-            if (isQueueView()) renderQueuePage();
-            showToast(`Removed ${removed} completed ${removed === 1 ? 'gallery' : 'galleries'}`);
-        } else {
+        if (!completedIds.size) {
             showToast('No completed galleries found in queue');
+            return 0;
         }
-        return removed;
+        return nfRemoveQueueItems(completedIds, 'Removed completed');
+    }
+
+    function openQueueDoctorModal() {
+        if (!readingQueue.length) { showToast('Queue is empty'); return; }
+        const finished = readingQueue.filter(it => getQueueItemStatus(it) === 'completed');
+        const seenKey = new Map();
+        const dupIds = [];
+        readingQueue.forEach(it => {
+            const base = typeof nfNormalizeSeriesTitle === 'function' ? nfNormalizeSeriesTitle(it.title) : '';
+            if (!base) return;
+            const ch = typeof nfExtractChapterNum === 'function' ? nfExtractChapterNum(it.title) : 0;
+            const k = `${base}|${ch}`;
+            if (seenKey.has(k) && seenKey.get(k) !== String(it.id)) dupIds.push(String(it.id));
+            else seenKey.set(k, String(it.id));
+        });
+        let similarPairs = 0;
+        const similarExamples = [];
+        if (readingQueue.length <= 300 && typeof getTitleTokens === 'function' && typeof areTokenSetsSimilar === 'function') {
+            const tl = readingQueue.map(it => ({ item: it, tokens: getTitleTokens(it.id, it.title || '') }));
+            for (let i = 0; i < tl.length; i++) {
+                if (tl[i].tokens.size < 2) continue;
+                for (let j = i + 1; j < tl.length; j++) {
+                    if (areTokenSetsSimilar(tl[i].tokens, tl[j].tokens)) {
+                        similarPairs++;
+                        if (similarExamples.length < 4) similarExamples.push(`#${tl[i].item.id} ≈ #${tl[j].item.id}`);
+                    }
+                }
+            }
+        }
+        const missingCover = readingQueue.filter(it => !it.coverUrl);
+        const missingTitle = readingQueue.filter(it => !it.title || !String(it.title).trim());
+        const unknownPages = readingQueue.filter(it => !getCachedPageCount(it.id));
+        const list = (arr, fmt) => arr.length
+            ? `<div style="color:#999;font-size:11.5px;margin-top:2px;">${arr.slice(0, 6).map(fmt).join('<br>')}${arr.length > 6 ? `<br>…and ${arr.length - 6} more` : ''}</div>`
+            : '';
+        const section = (icon, label, count, inner) => `
+            <div style="background:#202026;border-radius:8px;padding:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong style="font-size:13px;"><i class="fa ${icon}"></i> ${label}</strong>
+                    <span style="font-size:12px;color:${count ? '#ffd166' : '#7ee2a0'};">${count}</span>
+                </div>${inner || ''}
+            </div>`;
+        document.getElementById('nf-qdoctor-modal')?.remove();
+        const modal = document.createElement('div');
+        modal.id = 'nf-qdoctor-modal';
+        modal.className = 'nf-modal-overlay active';
+        modal.innerHTML = `
+            <div class="nf-modal" role="dialog" aria-modal="true">
+                <div class="nf-modal-header"><h2><i class="fa fa-stethoscope"></i> Queue Doctor</h2><button type="button" class="nf-modal-close"><i class="fa fa-times"></i></button></div>
+                <div class="nf-modal-body" style="display:flex;flex-direction:column;gap:8px;">
+                    <div style="color:#aaa;font-size:12px;">${readingQueue.length} queued galler${readingQueue.length === 1 ? 'y' : 'ies'}${readingQueue.length > 100 ? ' — <strong style="color:#ffd166;">over 100: consider pruning finished items</strong>' : ''}. Local checks only; nothing is fetched from the network.</div>
+                    ${section('fa-check-circle', 'Finished but still queued', finished.length, list(finished, it => `#${escHtml(it.id)} ${escHtml(String(it.title || '').slice(0, 42))}`))}
+                    ${section('fa-copy', 'Exact series/chapter duplicates', dupIds.length, list(dupIds, id => `#${escHtml(id)}`))}
+                    ${section('fa-random', 'Similar-title pairs (translation/re-upload suspects)', similarPairs, similarExamples.length ? `<div style="color:#999;font-size:11.5px;margin-top:2px;">${similarExamples.map(escHtml).join('<br>')}</div>` : '')}
+                    ${section('fa-image', 'Missing cover', missingCover.length, list(missingCover, it => `#${escHtml(it.id)}`))}
+                    ${section('fa-font', 'Missing title', missingTitle.length, list(missingTitle, it => `#${escHtml(it.id)}`))}
+                    ${section('fa-file-alt', 'No cached page count', unknownPages.length, '<div style="color:#999;font-size:11.5px;margin-top:2px;">Counts load on reveal; Doctor never fetches them.</div>')}
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:2px;">
+                        <button type="button" class="nf-btn nf-btn-primary nf-qdoc-finished" ${finished.length ? '' : 'disabled'}>Remove finished (${finished.length})</button>
+                        <button type="button" class="nf-btn nf-btn-ghost nf-qdoc-dups" ${dupIds.length ? '' : 'disabled'}>Remove duplicates (${dupIds.length})</button>
+                        <button type="button" class="nf-btn nf-btn-ghost nf-qdoc-copy">Copy report</button>
+                    </div>
+                </div>
+            </div>`;
+        const close = () => modal.remove();
+        modal.querySelector('.nf-modal-close').onclick = close;
+        modal.onclick = (e) => { if (e.target === modal) close(); };
+        modal.querySelector('.nf-qdoc-finished').onclick = () => { close(); removeCompletedFromQueue(); };
+        modal.querySelector('.nf-qdoc-dups').onclick = () => { close(); nfRemoveQueueItems(new Set(dupIds), 'Removed duplicates'); };
+        modal.querySelector('.nf-qdoc-copy').onclick = async () => {
+            const report = [
+                `Queue Doctor — ${readingQueue.length} items`,
+                `Finished still queued: ${finished.length}${finished.length ? ' (' + finished.map(i => i.id).join(', ') + ')' : ''}`,
+                `Exact duplicates: ${dupIds.length}${dupIds.length ? ' (' + dupIds.join(', ') + ')' : ''}`,
+                `Similar-title pairs: ${similarPairs}${similarExamples.length ? ' (' + similarExamples.join('; ') + ')' : ''}`,
+                `Missing cover: ${missingCover.length}`, `Missing title: ${missingTitle.length}`, `No cached page count: ${unknownPages.length}`
+            ].join('\n');
+            await copyToClipboard(report);
+            showToast('Queue Doctor report copied');
+        };
+        document.body.appendChild(modal);
+    }
+
+    function nfComputeSpoilerShieldIds(items, statusOf) {
+        const shielded = new Set();
+        if (!settings.enableSpoilerShield || !Array.isArray(items)) return shielded;
+        const byBase = new Map();
+        items.forEach(it => {
+            const base = typeof nfNormalizeSeriesTitle === 'function' ? nfNormalizeSeriesTitle(it?.title) : '';
+            if (!base) return;
+            const sid = String(it?.id || '');
+            if (!sid) return;
+            const ch = typeof nfExtractChapterNum === 'function' ? nfExtractChapterNum(it?.title) : 0;
+            if (!byBase.has(base)) byBase.set(base, []);
+            byBase.get(base).push({ id: sid, ch: ch || 1, status: statusOf(it) });
+        });
+        byBase.forEach(group => {
+            if (group.length < 2) return;
+            group.forEach(entry => {
+                const hasEarlierUnfinished = group.some(o => o.id !== entry.id && o.ch < entry.ch && o.status !== 'completed');
+                if (hasEarlierUnfinished) shielded.add(entry.id);
+            });
+        });
+        return shielded;
     }
 
     function filterQueueList(list, query, status = 'all', folder = 'all') {
@@ -4037,17 +4278,21 @@
         overlay.id = 'nf-bookmarks-modal';
         overlay.className = 'nf-modal-overlay active';
         const itemsHtml = pageBookmarksList.length
-            ? pageBookmarksList.map((b, i) => `
+            ? pageBookmarksList.map((b, i) => {
+                const cov = b.coverUrl || (typeof getKnownGalleryInfo === 'function' ? (getKnownGalleryInfo(b.id)?.coverUrl || '') : '') || (typeof metaStoreGet === 'function' ? (metaStoreGet(b.id)?.cover || '') : '');
+                return `
                 <div class="nf-hist-item">
                     <a class="nf-hist-main" href="/g/${escHtml(b.id)}/${Number(b.page) || 1}/">
-                        ${b.coverUrl ? `<img class="nf-hist-thumb" src="${escHtml(safeUrl(b.coverUrl))}" loading="lazy">` : ''}
+                        ${cov ? `<img class="nf-hist-thumb" src="${escHtml(safeUrl(cov))}" loading="lazy">` : ''}
                         <div class="nf-hist-meta">
                             <div class="nf-hist-title">${escHtml(b.title || `#${b.id}`)}</div>
                             <div class="nf-hist-sub">Page ${Number(b.page) || 1}${b.total ? ` / ${b.total}` : ''} • #${escHtml(b.id)}</div>
                         </div>
                     </a>
                     <button type="button" class="nf-hist-note-btn nf-bm-del" data-idx="${i}" title="Remove bookmark"><i class="fa fa-trash"></i></button>
-                </div>`).join('')
+                    <button type="button" class="nf-hist-peek-btn nf-bm-peek" data-idx="${i}" title="Quick peek" aria-label="Quick peek bookmark"><i class="fa fa-eye"></i></button>
+                </div>`;
+            }).join('')
             : '<div class="nf-hist-empty">No page bookmarks yet. Open the reader tools menu (☰) and tap Bookmark!</div>';
         overlay.innerHTML = `
             <div class="nf-modal" role="dialog" aria-modal="true" aria-label="Page Bookmarks">
@@ -4080,6 +4325,14 @@
                     savePageBookmarksList();
                     openBookmarksModal();
                 }
+            };
+        });
+        overlay.querySelectorAll('.nf-bm-peek').forEach(btn => {
+            btn.onclick = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const b = pageBookmarksList[parseInt(btn.dataset.idx, 10)];
+                if (b) nfOpenPeekForInfo({ gid: b.id, title: b.title, href: `/g/${b.id}/${Number(b.page) || 1}/`, coverUrl: b.coverUrl || (typeof getKnownGalleryInfo === 'function' ? (getKnownGalleryInfo(b.id)?.coverUrl || '') : '') });
             };
         });
     }
@@ -4176,6 +4429,14 @@
                 }
             };
             overlay.querySelector('#nf-hist-body').addEventListener('click', (e) => {
+                const peekBtn = e.target.closest('.nf-hist-peek-btn');
+                if (peekBtn) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const it = readHistoryList.find(x => String(x.id) === String(peekBtn.dataset.peekId));
+                    if (it) nfOpenPeekForInfo({ gid: it.id, title: it.title, href: `/g/${it.id}/`, coverUrl: it.coverUrl });
+                    return;
+                }
                 const noteBtn = e.target.closest('.nf-hist-note-btn');
                 if (noteBtn) {
                     e.preventDefault();
@@ -4240,6 +4501,7 @@
                             </div>
                         </a>
                         <button type="button" class="nf-hist-note-btn" data-note-id="${escHtml(item.id)}" title="${note ? 'Edit private note' : 'Add private note'}" aria-label="${note ? 'Edit' : 'Add'} note for ${escHtml(item.id)}"><i class="fa ${note ? 'fa-edit' : 'fa-sticky-note'}"></i></button>
+                        <button type="button" class="nf-hist-peek-btn" data-peek-id="${escHtml(item.id)}" title="Quick peek" aria-label="Quick peek #${escHtml(item.id)}"><i class="fa fa-eye"></i></button>
                     </div>
                 `;
             }).join('');
@@ -4324,6 +4586,7 @@
         } else {
             list.dataset.pageKey = pageKey;
             const newTabAttrs = settings.openInNewTab ? ' target="_blank" rel="noopener noreferrer" data-nf-new-tab="1"' : '';
+            const shieldedIds = nfComputeSpoilerShieldIds(readingQueue, it => getQueueItemStatus(it));
             list.innerHTML = currentItems.map((item, idx) => {
                 const prog = settings.enableReadProgress ? getReadProgress(item.id) : null;
                 const resumeBadge = (prog && prog.page > 1) ? `<span class="nf-q-resume">p.${prog.page}</span>` : '';
@@ -4340,8 +4603,9 @@
                 const rStars = getGalleryRating(item.id);
                 const ratingBadgeHtml = rStars ? `<span class="nf-q-rating-badge">★${rStars}</span>` : '';
                 const pinBtnHtml = `<button type="button" class="nf-q-pin-btn${pinned ? ' is-pinned' : ''}" data-pin-id="${escHtml(item.id)}" title="${pinned ? 'Unpin from top' : 'Pin to top'}" aria-label="${pinned ? 'Unpin from top' : 'Pin to top'}" aria-pressed="${pinned ? 'true' : 'false'}"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a5.927 5.927 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707-.195-.195.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a5.922 5.922 0 0 1 1.013.16l3.134-3.133a2.772 2.772 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146z"/></svg></button>`;
+                const peekBtnHtml = `<button type="button" class="nf-q-peek-btn" data-peek-id="${escHtml(item.id)}" title="Quick peek" aria-label="Quick peek #${escHtml(item.id)}"><i class="fa fa-eye"></i></button>`;
                 return `
-                <li class="queue-item${pinned ? ' is-pinned' : ''}${pendingQueueDeletes.has(String(item.id)) ? ' to-delete' : ''}" data-id="${escHtml(item.id)}">
+                <li class="queue-item${pinned ? ' is-pinned' : ''}${pendingQueueDeletes.has(String(item.id)) ? ' to-delete' : ''}${shieldedIds.has(String(item.id)) ? ' nf-spoiler-shield' : ''}" data-id="${escHtml(item.id)}">
                   <div class="queue-image-wrapper">
                     <div class="queue-remove" data-id="${escHtml(item.id)}">
                         <i class="fa fa-times"></i>
@@ -4349,10 +4613,12 @@
                     </div>
                     ${topBtnHtml}
                     ${pinBtnHtml}
+                    ${peekBtnHtml}
                     ${folderPillHtml}
                     ${ratingBadgeHtml}
                     ${resumeBadge}
                     ${noteBadge}
+                    ${shieldedIds.has(String(item.id)) ? '<span class="nf-spoiler-badge">Spoiler</span>' : ''}
                     <a href="${targetHref}" class="cover-link"${newTabAttrs}>
                         <img src="${escHtml(safeUrl(item.coverUrl))}" loading="lazy">
                     </a>
@@ -4412,6 +4678,7 @@
                         <span class="queue-btn-action queue-history-btn" title="Recently viewed galleries"><i class="fa fa-history"></i></span>
                         <span class="queue-btn-action queue-copy-ids" title="Copy all queued IDs"><i class="fa fa-copy"></i> IDs</span>
                         <span class="queue-btn-action queue-export-links" title="Copy queue titles & links"><i class="fa fa-share-alt"></i> Links</span>
+                        <span class="queue-btn-action queue-doctor-btn" title="Scan queue health (duplicates, finished, missing covers)"><i class="fa fa-stethoscope"></i> Doctor</span>
                         <span class="queue-btn-action queue-done is-hidden">Save Changes</span>
                         <span class="queue-btn-action queue-cancel is-hidden">Cancel</span>
                         <span class="queue-btn-action queue-clear is-hidden">Select All</span>
@@ -4525,6 +4792,11 @@
             pruneBtn.onclick = () => removeCompletedFromQueue();
         }
 
+        const doctorBtn = dock.querySelector('.queue-doctor-btn');
+        if (doctorBtn) {
+            doctorBtn.onclick = () => openQueueDoctorModal();
+        }
+
         const resumeBtn = dock.querySelector('.queue-resume-next');
         if (resumeBtn) {
             resumeBtn.onclick = () => resumeNextFromQueue(filterQueueList(readingQueue, dockFilterQuery, dockFilterStatus, dockFilterFolder));
@@ -4625,6 +4897,21 @@
         }
 
         list.addEventListener('click', (e) => {
+            const shieldEl = e.target.closest('.nf-spoiler-shield');
+            if (shieldEl && !shieldEl.classList.contains('nf-spoiler-revealed') && e.target.closest('.cover-link')) {
+                e.preventDefault();
+                e.stopPropagation();
+                shieldEl.classList.add('nf-spoiler-revealed');
+                return;
+            }
+            const peekBtn = e.target.closest('.nf-q-peek-btn');
+            if (peekBtn && !isEditingQueue) {
+                e.preventDefault();
+                e.stopPropagation();
+                const it = readingQueue.find(x => String(x.id) === String(peekBtn.dataset.peekId));
+                if (it) nfOpenPeekForInfo({ gid: it.id, title: it.title, href: it.galleryUrl || `/g/${it.id}/`, coverUrl: it.coverUrl });
+                return;
+            }
             const folderBtn = e.target.closest('.nf-q-folder-pill');
             if (folderBtn && !isEditingQueue) {
                 e.preventDefault();
@@ -5080,11 +5367,7 @@
             if (!dups.length) { showToast('No duplicate entries found in queue'); return; }
             if (!window.confirm(`Remove ${dups.length} duplicate entry(ies) from queue?\n(${dups.slice(0, 3).map(d => d.title).join(', ')})`)) return;
             const dupSet = new Set(dups.map(d => String(d.id)));
-            readingQueue = readingQueue.filter(it => !dupSet.has(String(it.id)));
-            rebuildQueueSet();
-            saveQueue();
-            renderQueuePage();
-            showToast(`Removed ${dups.length} duplicate(s)`);
+            nfRemoveQueueItems(dupSet, 'Removed duplicates');
         };
 
         const discoverBtn = document.createElement('button');
@@ -5164,6 +5447,15 @@
         rightGroup.appendChild(discoverInfo);
 
         if (readingQueue.length > 0) {
+            const doctorBtn = document.createElement('button');
+            doctorBtn.className = 'btn-q-tool nf-q-doctor-btn';
+            doctorBtn.style.marginRight = '8px';
+            doctorBtn.setAttribute('data-text', 'Queue Doctor');
+            doctorBtn.textContent = 'Queue Doctor';
+            doctorBtn.title = 'Scan queue for duplicates, finished items, missing covers and unknown page counts';
+            doctorBtn.onclick = () => openQueueDoctorModal();
+            rightGroup.appendChild(doctorBtn);
+
             const pruneCompletedBtn = document.createElement('button');
             pruneCompletedBtn.className = 'btn-q-tool';
             pruneCompletedBtn.style.marginLeft = '8px';
@@ -5211,11 +5503,18 @@
             clearAllBtn.title = 'Remove all items from reading queue';
             clearAllBtn.onclick = () => {
                 if (confirm(`Clear all ${readingQueue.length} items from your reading queue?`)) {
+                    const snapshot = nfQueueSnapshot();
+                    const count = readingQueue.length;
                     readingQueue = [];
                     queuePageFilterQuery = '';
                     queuePageFilterStatus = 'all';
+                    rebuildQueueSet();
                     saveQueue();
                     renderQueuePage();
+                    showUndoToast(`Cleared ${count} queue item${count === 1 ? '' : 's'}`, () => {
+                        nfRestoreQueueSnapshot(snapshot);
+                        showToast('Queue restored');
+                    });
                 }
             };
             rightGroup.appendChild(clearAllBtn);
@@ -5242,10 +5541,7 @@
                 const summary = dupes.slice(0, 6).map(([a, b]) => `• #${a.id} "${(a.title || '').slice(0, 35)}" ≈ #${b.id} "${(b.title || '').slice(0, 35)}"`).join('\n');
                 if (confirm(`Found ${dupes.length} similar pair(s):\n${summary}\n\nRemove the newer duplicate(s) from queue?`)) {
                     const toRemove = new Set(dupes.map(([, b]) => String(b.id)));
-                    readingQueue = readingQueue.filter(it => !toRemove.has(String(it.id)));
-                    saveQueue();
-                    renderQueuePage();
-                    showToast(`Removed ${toRemove.size} duplicate(s)`);
+                    nfRemoveQueueItems(toRemove, 'Removed duplicates');
                 }
             };
             rightGroup.appendChild(dedupeBtn);
@@ -5347,11 +5643,12 @@
                 if (cover) cover.style.padding = `0 0 ${(img.naturalHeight / img.naturalWidth) * 100}% 0`;
             }, true);
 
+            const shieldedIds = nfComputeSpoilerShieldIds(readingQueue, it => getQueueItemStatus(it));
             const fragment = document.createDocumentFragment();
             currentItems.forEach((item, idx) => {
                 const galleryDiv = document.createElement('div');
                 const pinned = isQueueItemPinned(item);
-                galleryDiv.className = `gallery${pinned ? ' nf-q-is-pinned' : ''}`;
+                galleryDiv.className = `gallery${pinned ? ' nf-q-is-pinned' : ''}${shieldedIds.has(String(item.id)) ? ' nf-spoiler-shield' : ''}`;
                 galleryDiv.setAttribute('data-gid', item.id);
                 const isFirstOverall = currentPage === 1 && idx === 0 && !hasActiveFilter && !pinned;
                 const moveControls = queuePageReorderMode
@@ -5370,9 +5667,10 @@
                              loading="lazy"
                              style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;" />
                         ${noteBadge}
+                        ${shieldedIds.has(String(item.id)) ? '<span class="nf-spoiler-badge">Spoiler</span>' : ''}
                         <div class="caption">${escHtml(item.title)}${(getGalleryRating(item.id) > 0 || getGalleryNote(item.id)) ? `<div class="nf-q-meta-line">${getGalleryRating(item.id) > 0 ? '★'.repeat(getGalleryRating(item.id)) + ' ' : ''}${escHtml(getGalleryNote(item.id).replace(/\s+/g, ' ').slice(0, 60))}</div>` : ''}</div>
                     </a>
-                    <div class="nf-q-card-controls">${pinBtn}${moveControls}</div>
+                    <div class="nf-q-card-controls">${pinBtn}${moveControls}<button type="button" class="nf-q-card-peek-btn" data-cardpeek-gid="${escHtml(item.id)}" title="Quick peek" aria-label="Quick peek #${escHtml(item.id)}"><i class="fa fa-eye"></i></button></div>
                     ${!queuePageReorderMode && !isFirstOverall ? `<button type="button" class="nf-q-card-top-btn" data-top-gid="${escHtml(item.id)}" title="Move to top of queue"><i class="fa fa-arrow-up"></i> Top</button>` : ''}
                 `;
 
@@ -7123,6 +7421,15 @@
     }
 
     let lastTrackedReaderPath = '';
+    const nfCompletedFired = new Set();
+    function nfMaybeFireCompleteAutomation(gid, page, total) {
+        if (!gid || !total || page < total) return;
+        const sid = String(gid);
+        if (nfCompletedFired.has(sid)) return;
+        nfCompletedFired.add(sid);
+        try { nfRunAutomationRules('complete', { id: sid }); } catch (_) {}
+    }
+
     function trackReaderProgressAndCompletion(fastStep = false) {
         const curPath = window.location.pathname;
         if (lastTrackedReaderPath === curPath) return;
@@ -7165,6 +7472,8 @@
             }
         }
 
+        nfMaybeFireCompleteAutomation(gid, page, total);
+
         if (settings.autoRemoveCompletedQueue && settings.enableQueue && total > 0 && page >= total && isQueued(gid)) {
             if (queueIndex > -1) {
                 readingQueue.splice(queueIndex, 1);
@@ -7174,6 +7483,7 @@
             getMeta(gid).then(meta => {
                 if (!meta || !meta.total) return;
                 syncReaderLastPagePrompt();
+                nfMaybeFireCompleteAutomation(gid, page, meta.total);
                 if (settings.enableReadProgress) {
                     const cur = getReadProgress(gid);
                     if (cur && cur.page === page && !cur.total) {
@@ -7223,6 +7533,36 @@
     let readerAutoActive = false;
     let readerAutoGalleryId = '';
 
+    let nfSleepDeadline = 0;
+    let nfSleepTimerInt = null;
+    function nfSleepDisarm() {
+        nfSleepDeadline = 0;
+        if (nfSleepTimerInt) { clearInterval(nfSleepTimerInt); nfSleepTimerInt = null; }
+    }
+    function nfSleepArm() {
+        document.body?.classList.remove('nf-sleep-dim');
+        nfSleepDisarm();
+        const mins = Number(numSetting('readerSleepTimerMin')) || 0;
+        if (mins <= 0) return;
+        nfSleepDeadline = Date.now() + mins * 60000;
+        nfSleepTimerInt = setInterval(() => {
+            const pill = document.getElementById('nf-autoflip-pill');
+            if (pill && readerAutoActive) {
+                const left = Math.max(0, Math.ceil((nfSleepDeadline - Date.now()) / 1000));
+                const mm = Math.floor(left / 60);
+                const ss = String(left % 60).padStart(2, '0');
+                pill.innerHTML = `<i class="fa fa-pause"></i> Auto ${numSetting('readerAutoAdvanceSec')}s · ☾ ${mm}:${ss}`;
+            }
+            if (Date.now() >= nfSleepDeadline) {
+                nfSleepDisarm();
+                stopReaderAutoAdvance();
+                stopStripAutoScroll();
+                document.body?.classList.add('nf-sleep-dim');
+                showToast(`Sleep timer: stopped after ${mins}m — tap Auto to resume`);
+            }
+        }, 1000);
+    }
+
     function syncReaderAutoButtons() {
         const curSec = String(numSetting('readerAutoAdvanceSec'));
         document.querySelectorAll('.btn-reader-auto').forEach(btn => {
@@ -7256,6 +7596,7 @@
     }
 
     function stopReaderAutoAdvance() {
+        nfSleepDisarm();
         if (readerAutoTimer) {
             clearInterval(readerAutoTimer);
             readerAutoTimer = null;
@@ -7274,6 +7615,7 @@
         readerAutoActive = true;
         readerAutoGalleryId = window.location.pathname.match(/^\/g\/(\d+)\//)?.[1] || '';
         syncReaderAutoButtons();
+        nfSleepArm();
         readerAutoTimer = setInterval(() => {
             if (!isReader || document.hidden || document.getElementById('nf-reader-end-prompt')) {
                 stopReaderAutoAdvance();
@@ -7446,6 +7788,7 @@
         });
     }
     function stopStripAutoScroll() {
+        nfSleepDisarm();
         if (stripScrollRaf) { cancelAnimationFrame(stripScrollRaf); stripScrollRaf = null; }
         if (stripScrollActive) { stripScrollActive = false; syncReaderAutoScrollButtons(); }
     }
@@ -7455,6 +7798,7 @@
         stripScrollActive = true;
         stripScrollLastTs = performance.now();
         syncReaderAutoScrollButtons();
+        nfSleepArm();
         const step = (ts) => {
             if (!stripScrollActive || !isReader || document.hidden) { stopStripAutoScroll(); return; }
             const dt = Math.min(0.1, Math.max(0, (ts - stripScrollLastTs) / 1000));
@@ -8328,7 +8672,7 @@
                         const media = pageMediaSrc(meta, pg);
                         const src = media?.src || '';
                         const fb = (media?.origSrc && media.origSrc !== src) ? ` data-fb="${escHtml(media.origSrc)}"` : '';
-                        return `<a href="/g/${escHtml(gid)}/${pg}/" class="nf-fs-thumb${pg === curPage ? ' is-current' : ''}">${src ? `<img src="${escHtml(src)}"${fb} loading="lazy" decoding="async">` : ''}<span>${pg}</span></a>`;
+                        return `<a href="/g/${escHtml(gid)}/${pg}/" class="nf-fs-thumb${pg === curPage ? ' is-current' : ''}${isPageBookmarked(gid, pg) ? ' is-bookmarked' : ''}">${src ? `<img src="${escHtml(src)}"${fb} loading="lazy" decoding="async">` : ''}${isPageBookmarked(gid, pg) ? '<span class="nf-fs-bm">★</span>' : ''}<span>${pg}</span></a>`;
                     }).join('');
                     strip.querySelectorAll('img[data-fb]').forEach(im => {
                         im.addEventListener('error', () => {
@@ -11670,7 +12014,8 @@
             ['readerAmbientTint', 'Ambient letterbox edge tint', 'Tint reader background subtly from page corner colors.'],
             ['enableReaderProgressBar', 'Top-edge thin progress bar', 'Show a 2px progress line at the top edge of the screen while reading.'],
             ['showReaderRemainingTime', 'Reader remaining-time HUD', 'Show an auto-hiding ~Xm left pill in the reader based on your personal pace.'],
-            ['enableReaderWakeLock', 'Keep screen awake while reading', 'Prevent your phone screen from dimming or locking on reader pages.']
+            ['enableReaderWakeLock', 'Keep screen awake while reading', 'Prevent your phone screen from dimming or locking on reader pages.'],
+            ['enableSaveDataLean', 'Auto-lean mode on Save-Data', 'When the browser reports Save-Data/metered connection, temporarily disable WebGL sharpen, auto-crop, ambient tint and page preloading for this session.']
         ]},
         { title: 'Long-Strip & Image Pro', key: 'rpro', group: 'Reader', icon: 'fa-magic', color: '#a855f7', sub: 'Long-strip, spread, GPU sharpen, auto-crop, OCR', items: [
             ['readerLongStrip', 'Vertical Long-Strip mode', 'Stack remaining pages vertically inside the reader so you can scroll straight through.'],
@@ -11681,6 +12026,7 @@
             ['readerAutoSkipCover', 'Auto-skip cover page (start on p.2)', 'Jump unread galleries straight from page 1 to page 2.'],
             { range: 'readerPreloadCount', name: 'Reader preload pages ahead', desc: 'How many upcoming pages to preload in the background while reading.', fmt: v => `${v} pg` },
             { range: 'readerAutoAdvanceSec', name: 'Reader auto-advance interval', desc: 'Seconds per page when Auto-Advance is active in the reader bar.', fmt: v => `${v}s` },
+            { range: 'readerSleepTimerMin', name: 'Reader sleep timer (minutes)', desc: 'Stop Auto-Advance and Long-Strip auto-scroll after this many minutes and dim the page (0 = off).', fmt: v => v ? `${v}m` : 'Off' },
             ['readerEndPrompt', 'Final-page next gallery prompt', 'Show an auto-advance card on the final page to jump to the Next in Queue or a Random Favorite.'],
             { range: 'readerNextChapterAutoSec', depends: 'readerEndPrompt', name: 'Next-Chapter auto-advance (sec)', desc: 'Countdown seconds to auto-open the linked Next Chapter on final page (0 = off).', fmt: v => v ? `${v}s` : 'Off' },
             ['readerWebglSharpen', 'WebGL real-time sharpening', 'Apply a GPU unsharp-mask sharpen pass to reader pages (when CORS permits).'],
@@ -11698,7 +12044,9 @@
             ['enableReadProgress', 'Continue reading memory', 'Remember the last page viewed per gallery and show a Resume button/badge.'],
             ['directResumeOnTap', 'Direct resume on card tap', 'Tapping an in-progress gallery card jumps straight to your saved page.'],
             { toggle: 'enableContinueShelf', depends: 'enableReadProgress', name: 'Continue reading shelf', desc: 'Show a compact row of in-progress galleries above listing grids.' },
-            ['enableReadHistory', 'Recently viewed log', 'Keep a local log of recently opened galleries accessible from the queue dock.']
+            ['enableReadHistory', 'Recently viewed log', 'Keep a local log of recently opened galleries accessible from the queue dock.'],
+            ['enableSpoilerShield', 'Spoiler shield for queue sequels', 'Blur covers/titles of later series chapters in queue & shelf until earlier chapters are finished. Tap a shielded item to reveal it.'],
+            ['enableBreakReminder', 'Reading break reminder', 'At 75% of your daily goal, offer a one-tap "bookmark & exit" break reminder in the reader.']
         ]},
         { title: 'Search & Blacklist', key: 'filters', group: 'Queue, Search & Filters', icon: 'fa-filter', color: '#ef4444', sub: 'Saved search, quick-filter, page limits, blacklist', items: [
             ['enableSavedSearch', 'Saved searches', 'Keep favorite searches one click away under the search bar.'],
@@ -12448,6 +12796,39 @@
         const dayKey = `nf_goal_day_${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
         const weekKey = `nf_goal_week_${now.getFullYear()}-${Math.ceil((now.getDate() + 6 - now.getDay()) / 7)}-${now.getMonth()}`;
         try {
+            const breakKey = `nf_goal_break_${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+            if (settings.enableBreakReminder && isReader && dailyGoal > 0 && stats.todayCount >= Math.ceil(dailyGoal * 0.75) && stats.todayCount < dailyGoal && !sessionStorage.getItem(breakKey) && !document.getElementById('nf-break-bar')) {
+                const markBreakShown = () => { try { sessionStorage.setItem(breakKey, '1'); } catch (_) {} };
+                const bar = document.createElement('div');
+                bar.id = 'nf-break-bar';
+                bar.setAttribute('role', 'status');
+                const lbl = document.createElement('span');
+                lbl.textContent = `Nearly at your daily goal (${stats.todayCount}/${dailyGoal}) — take a break?`;
+                const exitBtn = document.createElement('button');
+                exitBtn.type = 'button';
+                exitBtn.className = 'nf-btn nf-btn-primary';
+                exitBtn.textContent = 'Bookmark & Exit';
+                exitBtn.onclick = () => {
+                    markBreakShown();
+                    bar.remove();
+                    const bm = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/);
+                    if (bm) {
+                        const known = getKnownGalleryInfo(bm[1]);
+                        const pgNum = parseInt(bm[2], 10) || 1;
+                        if (!isPageBookmarked(bm[1], pgNum)) togglePageBookmark(bm[1], pgNum, 0, known.title || '', known.coverUrl || '');
+                        window.location.assign(`/g/${bm[1]}/`);
+                    }
+                };
+                const keepBtn = document.createElement('button');
+                keepBtn.type = 'button';
+                keepBtn.className = 'nf-btn nf-btn-ghost';
+                keepBtn.textContent = 'Keep reading';
+                keepBtn.onclick = () => { markBreakShown(); bar.remove(); };
+                bar.append(lbl, exitBtn, keepBtn);
+                document.body.appendChild(bar);
+            }
+        } catch (_) {}
+        try {
             if (dailyGoal > 0 && stats.todayCount >= dailyGoal && !sessionStorage.getItem(dayKey)) {
                 sessionStorage.setItem(dayKey, '1');
                 showToast(`Daily reading goal reached (${stats.todayCount}/${dailyGoal})!`);
@@ -13191,6 +13572,21 @@
                 return;
             }
 
+            const spoilerEl = target.closest('.nf-spoiler-shield');
+            if (spoilerEl && !spoilerEl.classList.contains('nf-spoiler-revealed') && target.closest('.cover')) {
+                stopEvent(e);
+                spoilerEl.classList.add('nf-spoiler-revealed');
+                return;
+            }
+
+            const cardPeekBtn = target.closest('.nf-q-card-peek-btn');
+            if (cardPeekBtn) {
+                stopEvent(e);
+                const it = readingQueue.find(x => String(x.id) === String(cardPeekBtn.dataset.cardpeekGid));
+                if (it) nfOpenPeekForInfo({ gid: it.id, title: it.title, href: it.galleryUrl || `/g/${it.id}/`, coverUrl: it.coverUrl });
+                return;
+            }
+
             const pinCardBtn = target.closest('.nf-q-card-pin-btn');
             if (pinCardBtn) {
                 stopEvent(e);
@@ -13408,7 +13804,7 @@
 
             if ((settings.openInNewTab || settings.directResumeOnTap) && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 const cardLink = target.closest(`${SEL.gallery} ${SEL.cover}, .queue-item a.cover-link`);
-                if (cardLink && !target.closest('.tag-trigger, .tag-popup, .queue-trigger, .queue-remove, .hotzone, .seek-container, .remove-button, .nf-resume-badge, .nf-q-top-btn, .nf-q-card-top-btn, .nf-q-card-pin-btn, .nf-q-card-move-btn, .nf-q-pin-btn, .nf-card-peek-btn')) {
+                if (cardLink && !target.closest('.tag-trigger, .tag-popup, .queue-trigger, .queue-remove, .hotzone, .seek-container, .remove-button, .nf-resume-badge, .nf-q-top-btn, .nf-q-card-top-btn, .nf-q-card-pin-btn, .nf-q-card-move-btn, .nf-q-pin-btn, .nf-card-peek-btn, .nf-q-card-peek-btn, .nf-q-peek-btn')) {
                     if (settings.directResumeOnTap) {
                         const gal = cardLink.closest(SEL.gallery);
                         const gid = gal?.dataset?.gid || cardLink.getAttribute('href')?.match(/\/g\/(\d+)/)?.[1] || '';
@@ -15628,6 +16024,10 @@
                 if (r.action === 'move_folder' && r.target) setQueueFolder(sid, r.target);
                 else if (r.action === 'remove_queue' && isQueued(sid)) toggleQueueItem(sid);
             }
+            if (event === 'complete' && r.trigger === 'on_complete') {
+                if (r.action === 'move_folder' && r.target) setQueueFolder(sid, r.target);
+                else if (r.action === 'remove_queue' && isQueued(sid)) toggleQueueItem(sid);
+            }
             if (event === 'queue_add' && r.trigger === 'pages_gt' && Number(ctx.pages) > Number(r.val || 80)) {
                 if (r.action === 'move_folder' && r.target) setQueueFolder(sid, r.target);
             }
@@ -15638,7 +16038,8 @@
         const storedRules = nfExtReadJson(NF_EXT_KEYS.autoRules, null);
         const rules = Array.isArray(storedRules) ? storedRules : [
             { enabled: true, trigger: 'rate_gte', val: 4, action: 'move_folder', target: 'Top Picks' },
-            { enabled: false, trigger: 'pages_gt', val: 80, action: 'move_folder', target: 'Read Later' }
+            { enabled: false, trigger: 'pages_gt', val: 80, action: 'move_folder', target: 'Read Later' },
+            { enabled: false, trigger: 'on_complete', val: 0, action: 'move_folder', target: 'Finished' }
         ];
         if (!Array.isArray(storedRules)) nfExtWriteJson(NF_EXT_KEYS.autoRules, rules);
         const modal = document.createElement('div');
@@ -15651,12 +16052,13 @@
                         ${rules.map((r, i) => `
                             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#202026;padding:8px;border-radius:8px;">
                                 <input type="checkbox" class="nf-ar-en" data-i="${i}" ${r.enabled ? 'checked' : ''}>
-                                <span style="font-size:12px;">${r.trigger === 'rate_gte' ? `If Rating ≥ ${r.val}★` : `If Pages > ${r.val}`}</span>
+                                <span style="font-size:12px;">${r.trigger === 'rate_gte' ? `If Rating ≥ ${r.val}★` : (r.trigger === 'on_complete' ? 'When finished (last page)' : `If Pages > ${r.val}`)}</span>
                                 <span style="font-size:12px;color:#aaa;">→ ${r.action === 'move_folder' ? `Folder "${escHtml(r.target)}"` : 'Remove from Queue'}</span>
                                 <button type="button" class="nf-btn nf-btn-ghost nf-ar-del" data-i="${i}" style="margin-left:auto;">✕</button>
                             </div>
                         `).join('')}
                         <button type="button" class="nf-btn nf-btn-primary nf-ar-add">+ Add Rule (Rating ≥ 4★ → Top Picks)</button>
+                        <button type="button" class="nf-btn nf-btn-ghost nf-ar-add-complete">+ Add Rule (On Finish → Finished)</button>
                     </div>
                 </div>
             `;
@@ -15674,6 +16076,16 @@
                 nfExtWriteJson(NF_EXT_KEYS.autoRules, rules);
                 render();
             };
+            const addCompleteBtn = modal.querySelector('.nf-ar-add-complete');
+            if (addCompleteBtn) {
+                addCompleteBtn.onclick = () => {
+                    const target = window.prompt('Folder to move gallery into when finished:', 'Finished');
+                    if (target === null) return;
+                    rules.push({ enabled: true, trigger: 'on_complete', val: 0, action: 'move_folder', target: target.trim() || 'Finished' });
+                    nfExtWriteJson(NF_EXT_KEYS.autoRules, rules);
+                    render();
+                };
+            }
         };
         modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
         render();
@@ -15810,7 +16222,10 @@
                             <input type="text" class="nf-setting-input nf-wl-inp" placeholder="e.g. artist:&quot;shindol&quot; or wholesome" style="flex:1;">
                             <button type="button" class="nf-btn nf-btn-primary nf-wl-add">Follow</button>
                         </div>
-                        <button type="button" class="nf-btn nf-btn-ghost nf-wl-check">Check New Uploads Now</button>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            <button type="button" class="nf-btn nf-btn-ghost nf-wl-check">Check New Uploads Now</button>
+                            <button type="button" class="nf-btn nf-btn-ghost nf-wl-digest"><i class="fa fa-newspaper"></i> Digest: Check All</button>
+                        </div>
                         <div class="nf-wl-items" style="display:flex;flex-direction:column;gap:6px;">
                             ${list.map((w, i) => `<div style="display:flex;justify-content:space-between;align-items:center;background:#202026;padding:7px 10px;border-radius:8px;"><a href="/search/?q=${encodeURIComponent(w.q || w.query || '')}" style="color:#eee;font-size:12.5px;">${escHtml(w.q || w.query || '')}</a><button type="button" class="nf-btn nf-btn-ghost nf-wl-del" data-i="${i}">✕</button></div>`).join('') || '<div style="color:#888;font-size:12px;">No followed queries yet.</div>'}
                         </div>
@@ -15843,6 +16258,53 @@
                     } catch (_) {}
                 }
                 feed.innerHTML = hits.map(h => `<a href="/g/${h.id}/" style="padding:6px 8px;background:#1a1a20;border-radius:6px;color:#eee;font-size:12px;text-decoration:none;"><strong>${escHtml(h.q)}:</strong> ${escHtml(h.title)}</a>`).join('') || '<div style="color:#888;font-size:12px;">No updates found.</div>';
+            };
+            modal.querySelector('.nf-wl-digest').onclick = async () => {
+                const feed = modal.querySelector('.nf-wl-feed');
+                if (!list.length) { feed.innerHTML = '<div style="color:#888;font-size:12px;">No followed queries yet.</div>'; return; }
+                feed.innerHTML = '<div style="color:#aaa;font-size:12px;">Building digest...</div>';
+                const seen = new Map();
+                const topByQuery = [];
+                for (const w of list) {
+                    try {
+                        const wq = w.q || w.query || '';
+                        if (!wq) continue;
+                        const data = await apiJson(`/api/v2/search?query=${encodeURIComponent(wq)}&page=1`);
+                        const tops = listFromApi(data).slice(0, 3).map(normalizeApiGallery);
+                        if (tops[0]) topByQuery.push({ q: wq, topId: tops[0].id });
+                        tops.forEach(g => { if (!seen.has(g.id)) seen.set(g.id, { ...g, q: wq }); });
+                    } catch (_) {}
+                }
+                const hits = [...seen.values()];
+                feed.innerHTML = (hits.length ? `<div style="display:flex;justify-content:space-between;align-items:center;"><strong style="font-size:12.5px;">Digest (${hits.length})</strong><button type="button" class="nf-btn nf-btn-ghost nf-wl-seen">Mark all seen</button></div>` : '')
+                    + hits.map((h, i) => `
+                    <div style="display:flex;gap:8px;align-items:center;padding:6px 8px;background:#1a1a20;border-radius:6px;">
+                        ${h.coverUrl ? `<img src="${escHtml(safeUrl(h.coverUrl))}" alt="" loading="lazy" style="width:38px;height:52px;object-fit:cover;border-radius:4px;flex:0 0 auto;">` : ''}
+                        <a href="/g/${h.id}/" style="color:#eee;font-size:12px;text-decoration:none;flex:1;min-width:0;"><strong>${escHtml(h.q)}:</strong> ${escHtml(h.title)}</a>
+                        <button type="button" class="nf-btn nf-btn-ghost nf-wl-peek" data-i="${i}" title="Quick peek" aria-label="Quick peek"><i class="fa fa-eye"></i></button>
+                    </div>`).join('')
+                    || '<div style="color:#888;font-size:12px;">No updates found.</div>';
+                feed.querySelectorAll('.nf-wl-peek').forEach(btn => {
+                    btn.onclick = (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const h = hits[parseInt(btn.dataset.i, 10)];
+                        if (h) nfOpenPeekForInfo({ gid: h.id, title: h.title, href: `/g/${h.id}/`, coverUrl: h.coverUrl });
+                    };
+                });
+                const seenBtn = feed.querySelector('.nf-wl-seen');
+                if (seenBtn) {
+                    seenBtn.onclick = () => {
+                        topByQuery.forEach(({ q, topId }) => {
+                            const it = list.find(w => (w.q || w.query || '') === q);
+                            if (it) { it.q = q; it.query = q; it.lastTopId = String(topId); it.latestId = String(topId); }
+                        });
+                        nfExtWriteJson(NF_EXT_KEYS.watchlist, list);
+                        try { localStorage.setItem('nhentai_flow_wl_has_new', '0'); } catch (_) {}
+                        document.getElementById('nf-settings-btn')?.classList.remove('nf-wl-has-new');
+                        showToast('Watchlist marked seen');
+                    };
+                }
             };
         };
         modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
@@ -16228,9 +16690,20 @@
 
     function nfOpenCardPeekModal(card) {
         if (!card) return;
-        const gid = card.dataset.gid || '';
-        const title = card.querySelector('.caption')?.textContent?.trim() || `#${gid}`;
-        const href = card.querySelector('a.cover')?.getAttribute('href') || `/g/${gid}/`;
+        nfOpenPeekForInfo({
+            gid: card.dataset.gid || '',
+            title: card.querySelector('.caption')?.textContent?.trim() || '',
+            href: card.querySelector('a.cover')?.getAttribute('href') || '',
+            coverUrl: card.querySelector('img')?.src || ''
+        });
+    }
+
+    function nfOpenPeekForInfo(info) {
+        const gid = String(info?.gid || '');
+        if (!gid) return;
+        const title = info.title || `#${gid}`;
+        const href = info.href || `/g/${gid}/`;
+        const coverUrl = info.coverUrl || '';
         const pg = getCachedPageCount(gid) || '?';
         const rating = getGalleryRating(gid);
         const note = getGalleryNote(gid);
@@ -16247,6 +16720,7 @@
                 </div>
                 <div class="nf-modal-body">
                     <div style="font-size:14px;font-weight:700;margin-bottom:8px;line-height:1.35;">${escHtml(title)}</div>
+                    ${coverUrl ? `<img src="${escHtml(safeUrl(coverUrl))}" alt="" loading="lazy" style="width:100%;max-height:150px;object-fit:cover;border-radius:8px;margin-bottom:10px;">` : ''}
                     ${rating ? `<div style="color:#f5c26b;font-size:13px;margin-bottom:6px;">${'★'.repeat(rating)}</div>` : ''}
                     ${note ? `<div style="font-size:12px;color:#b8bfd4;background:#1d1d26;padding:8px;border-radius:8px;margin-bottom:10px;">${escHtml(note)}</div>` : ''}
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -16263,8 +16737,7 @@
         m.querySelector('.nf-modal-close').onclick = closePeek;
         m.onclick = (e) => { if (e.target === m) closePeek(); };
         m.querySelector('.nf-pk-q').onclick = () => {
-            const cov = card.querySelector('img')?.src || '';
-            toggleQueueItem(gid, title, cov, href);
+            toggleQueueItem(gid, title, coverUrl, href);
             closePeek();
         };
         m.querySelector('.nf-pk-copy').onclick = () => { copyToClipboard(gid); showToast(`Copied #${gid}`); };
@@ -16612,6 +17085,17 @@
                 getMeta(gid, false, { wait: true }).catch(() => {});
             }
         }
+        try {
+            if (settings.enableSaveDataLean && navigator.connection?.saveData) {
+                settings.readerWebglSharpen = false;
+                settings.readerAutoCrop = false;
+                settings.readerAmbientTint = false;
+                settings.readerPreloadCount = 1;
+                settings.autoPageCount = false;
+                window.__nfSaveDataLean = { at: Date.now(), saveData: true };
+                setTimeout(() => showToast('Save-Data detected: lean reader mode for this session'), 1200);
+            }
+        } catch (_) {}
         try { applySettings(); } catch (err) { console.error('[NHentai Flow] applySettings failed:', err); }
         boot();
     };
