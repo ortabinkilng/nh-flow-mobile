@@ -10,7 +10,7 @@ A mobile-first userscript for nhentai that adds a full reading queue, smart read
    - **Android:** Violentmonkey (recommended) or Tampermonkey
    - **iOS:** A userscript-capable browser/app that supports user scripts
 2. Install from Greasy Fork (recommended):
-   - https://greasyfork.org/en/scripts/608908-nhentai-flow
+   - https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
    - Or install/update directly from the raw script URL: https://raw.githubusercontent.com/ortabinkilng/nh-flow-mobile/main/Nhentai.user.js
 3. Open nhentai and tap the **Flow** button/menu item to configure settings.
 
@@ -73,7 +73,7 @@ A mobile-first userscript for nhentai that adds a full reading queue, smart read
 
 ## Links
 
-- **Greasy Fork:** https://greasyfork.org/en/scripts/608908-nhentai-flow
+- **Greasy Fork:** https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
 - **GitHub:** https://github.com/ortabinkilng/nh-flow-mobile
 - **Raw Install/Update:** https://raw.githubusercontent.com/ortabinkilng/nh-flow-mobile/main/Nhentai.user.js
 
