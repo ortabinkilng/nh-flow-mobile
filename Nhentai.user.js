@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.5.8 Mobile
+// @version      4.5.9 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -17360,23 +17360,33 @@
         document.querySelectorAll('form[action="/search/"]').forEach(form => {
             const inp = form.querySelector('input[name="q"]');
             const nav = form.closest('nav') || document.querySelector('nav');
-            if (!inp || !nav || nav.querySelector('.nf-lang-cycle-pill')) return;
+            if (!inp || !nav) return;
+            const getCurQ = () => inp.value || (window.location.pathname.startsWith('/search') ? (new URLSearchParams(window.location.search).get('q') || '') : '');
+            const syncLbl = (btn) => {
+                const v = getCurQ();
+                const mm = v.match(/language:\s*["']?(english|japanese|chinese)["']?\b/i);
+                btn.textContent = mm ? (mm[1].toLowerCase() === 'english' ? 'EN' : mm[1].toLowerCase() === 'japanese' ? 'JP' : 'CN') : 'ALL';
+            };
+            if (!inp.dataset.nfLangPillBound) {
+                inp.dataset.nfLangPillBound = '1';
+                inp.addEventListener('input', () => {
+                    const b = nav.querySelector('.nf-lang-cycle-pill');
+                    if (b) syncLbl(b);
+                });
+            }
+            const existingPill = nav.querySelector('.nf-lang-cycle-pill');
+            if (existingPill) { syncLbl(existingPill); return; }
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'nf-lang-cycle-pill';
             btn.title = 'Cycle search language (ALL / EN / JP)';
-            const getCurQ = () => inp.value || (window.location.pathname.startsWith('/search') ? (new URLSearchParams(window.location.search).get('q') || '') : '');
-            const syncLbl = () => {
-                const v = getCurQ();
-                btn.textContent = /\blanguage:english\b/i.test(v) ? 'EN' : (/\blanguage:japanese\b/i.test(v) ? 'JP' : 'ALL');
-            };
-            syncLbl();
+            syncLbl(btn);
             btn.onclick = () => {
-                let v = getCurQ().replace(/\s*-?language:(english|japanese)\b/gi, '').trim();
+                let v = getCurQ().replace(/\s*-?language:\s*["']?(?:english|japanese|chinese)["']?/gi, '').trim();
                 if (btn.textContent === 'ALL') v = `${v} language:english`.trim();
                 else if (btn.textContent === 'EN') v = `${v} language:japanese`.trim();
                 inp.value = v;
-                syncLbl();
+                syncLbl(btn);
                 if (v) window.location.assign(`/search/?q=${encodeURIComponent(v)}`);
                 else window.location.assign('/');
             };
