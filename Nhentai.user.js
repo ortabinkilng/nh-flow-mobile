@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.5.7 Mobile
+// @version      4.5.8 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -3475,13 +3475,22 @@
             .reader-bar .nf-reader-auto-sec { min-height: var(--nf-touch); font-size: 13px; }
 
             .search-saved-trigger { left: 0; top: var(--nf-nav-control-y, 3px); width: var(--nf-touch); height: var(--nf-touch); }
-            form.search { padding-right: var(--nf-touch); }
-            form.search input { height: var(--nf-touch); margin-top: var(--nf-nav-control-y, 3px); padding-left: 3em; }
+            form.search { padding-right: var(--nf-touch); position: relative !important; }
+            form.search input { height: var(--nf-touch); margin-top: var(--nf-nav-control-y, 3px); padding-left: 3em; padding-right: calc(var(--nf-touch) + 8px); }
             form.search .btn.btn-square {
                 display: inline-block; vertical-align: top;
                 width: var(--nf-touch); height: var(--nf-touch);
                 margin: var(--nf-nav-control-y, 3px) calc(-1 * var(--nf-touch)) 0 0; line-height: var(--nf-touch);
             }
+            form.search .ac-clear {
+                right: calc(var(--nf-touch) + 8px);
+                top: var(--nf-nav-control-y, 3px);
+                width: var(--nf-touch); height: var(--nf-touch);
+                min-width: var(--nf-touch); min-height: var(--nf-touch);
+                align-items: center; justify-content: center;
+                transform: none;
+            }
+            nav.nf-has-lang-pill form.search .ac-clear { right: calc((var(--nf-touch) * 2) + 8px); }
 
             #info .buttons, #info-block .buttons,
             #info .btn-group, #info-block .btn-group {
