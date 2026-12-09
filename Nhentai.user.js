@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.5.4 Mobile
+// @version      4.5.5 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -1382,6 +1382,7 @@
                 <button type="button" class="nf-btn nf-batch-queue"><i class="fa fa-clock"></i> Queue</button>
                 <button type="button" class="nf-btn nf-batch-fav"><i class="fa fa-heart"></i> Fav</button>
                 <button type="button" class="nf-btn nf-batch-off"><i class="fa fa-hdd"></i> +Offline</button>
+                <button type="button" class="nf-btn nf-batch-read"><i class="fa fa-check"></i> Mark Read</button>
                 <button type="button" class="nf-btn nf-batch-done">Done</button>
             `;
             document.body.appendChild(bar);
@@ -1422,6 +1423,21 @@
                     await nfExportOrSaveGallery(id, 'offline');
                 }
                 setBatchQueueMode(false);
+            };
+            bar.querySelector('.nf-batch-read').onclick = () => {
+                if (!batchSelectedIds.size) return;
+                let marked = 0;
+                batchSelectedIds.forEach(gid => {
+                    const card = document.querySelector(`${SEL.gallery}[data-gid="${gid}"]`);
+                    const img = card?.querySelector(SEL.coverImage);
+                    const title = card?.querySelector(SEL.caption)?.textContent?.trim() || `#${gid}`;
+                    const coverUrl = img?.dataset?.originalSrc || img?.dataset?.src || img?.src || '';
+                    setReadProgress(gid, getCachedPageCount(gid) || 1, getCachedPageCount(gid) || 1, title, coverUrl);
+                    marked++;
+                });
+                updateAllMarkers();
+                setBatchQueueMode(false);
+                showToast(`Marked ${marked} as read`);
             };
             bar.querySelector('.nf-batch-done').onclick = () => setBatchQueueMode(false);
         }
@@ -4272,7 +4288,8 @@
         const folderSel = document.querySelector('.queue-panel .nf-q-folder-select');
         if (folderSel) {
             const folders = getKnownQueueFolders();
-            folderSel.innerHTML = `<option value="all">All Folders</option>` + folders.map(f => `<option value="${escHtml(f)}">${escHtml(f)}</option>`).join('') + `<option value="__new__">+ New Folder...</option>`;
+            const extraFolderOpt = (dockFilterFolder && dockFilterFolder !== 'all' && !folders.includes(dockFilterFolder)) ? `<option value="${escHtml(dockFilterFolder)}">${escHtml(dockFilterFolder)}</option>` : '';
+            folderSel.innerHTML = `<option value="all">All Folders</option>` + folders.map(f => `<option value="${escHtml(f)}">${escHtml(f)}</option>`).join('') + extraFolderOpt + `<option value="__new__">+ New Folder...</option>`;
             folderSel.value = (dockFilterFolder === 'all' || folders.includes(dockFilterFolder)) ? dockFilterFolder : 'all';
         }
         const filteredQueue = filterQueueList(readingQueue, dockFilterQuery, dockFilterStatus, dockFilterFolder);
@@ -4298,7 +4315,7 @@
 
         const startIdx = (dockCurrentPage - 1) * DOCK_ITEMS_PER_PAGE;
         const currentItems = filteredQueue.slice(startIdx, startIdx + DOCK_ITEMS_PER_PAGE);
-        const pageKey = `${dockCurrentPage}:${dockFilterQuery}:${dockFilterStatus}:${currentItems.map(i => `${i.id}@${getReadProgress(i.id)?.page || 1}@${isQueueItemPinned(i) ? 1 : 0}@${getGalleryNote(i.id) ? 1 : 0}`).join(',')}:${settings.openInNewTab ? 1 : 0}`;
+        const pageKey = `${dockCurrentPage}:${dockFilterQuery}:${dockFilterStatus}:${currentItems.map(i => `${i.id}@${getReadProgress(i.id)?.page || 1}@${isQueueItemPinned(i) ? 1 : 0}@${getGalleryNote(i.id) ? 1 : 0}@${getQueueFolder(i.id) || ''}`).join(',')}:${settings.openInNewTab ? 1 : 0}`;
 
         if (list.dataset.pageKey === pageKey) {
             list.querySelectorAll('.queue-item').forEach(el => {
@@ -7976,9 +7993,10 @@
                 const dx = endX - rTouch.x;
                 const dy = endY - rTouch.y;
                 const dt = performance.now() - rTouch.t;
+                const startX = rTouch.x;
                 rTouch = null;
 
-                if (settings.readerSwipeDownExit && dt < 550 && window.scrollY <= 6 && dy > 90 && Math.abs(dx) < 42) {
+                if (settings.readerSwipeDownExit && dt < 550 && window.scrollY <= 6 && dy > 90 && Math.abs(dx) < 42 && !(settings.readerBrightnessSwipe && startX < window.innerWidth * 0.14)) {
                     const gm = window.location.pathname.match(/^\/g\/(\d+)\/\d+\/?$/);
                     if (gm) {
                         suppressReaderClickUntil = performance.now() + 400;
@@ -12829,6 +12847,12 @@
                 const ic = document.querySelector(SEL.imageContainer);
                 const needToolsBtn = !document.querySelector('.nf-reader-menu-toggle');
                 if (readerDirty || needToolsBtn || (ic && !ic.dataset.readerInit)) initReaderMode();
+                if (ic && ic.dataset.nfExtBound !== '1') {
+                    try { nfInitReaderEnhancements(); } catch (err) { console.error('[NHentai Flow] observer step failed: nfInitReaderEnhancements', err); }
+                }
+                if (ic && settings.readerDoubleTapZoom && !settings.readerDoubleTapTheater && ic.dataset.nfZoomBound !== '1') {
+                    try { nfEnhanceExtrasDom(); } catch (err) { console.error('[NHentai Flow] observer step failed: nfEnhanceExtrasDom', err); }
+                }
                 const nfBtn = document.getElementById('nf-settings-btn');
                 if (!nfBtn || nfBtn.dataset.nfFallback === '1') initSettingsMenu();
                 return;
@@ -12894,7 +12918,7 @@
         let observerPending = false;
         let sawRelevantMutation = false;
         const domObserver = new MutationObserver((mutations) => {
-            if (isReader && lastUrl === location.href && document.querySelector('.nf-reader-menu-toggle') && document.querySelector(SEL.imageContainer)?.dataset.readerInit === '1') return;
+            if (isReader && lastUrl === location.href && document.querySelector('.nf-reader-menu-toggle') && document.querySelector(SEL.imageContainer)?.dataset.readerInit === '1' && document.querySelector(SEL.imageContainer)?.dataset.nfExtBound === '1') return;
             for (let i = 0; i < mutations.length && !sawRelevantMutation; i++) {
                 const m = mutations[i];
                 if (!m.addedNodes.length) continue;
@@ -14834,66 +14858,10 @@
     }
 
     function nfToggleBatchMode(forceOff = false) {
-        const active = forceOff ? false : !document.body.classList.contains('nf-batch-mode');
-        document.body.classList.toggle('nf-batch-mode', active);
-        const existingBar = document.getElementById('nf-batch-bar');
-        if (!active) {
-            if (existingBar) existingBar.remove();
-            document.querySelectorAll('.gallery.nf-batch-selected').forEach(g => g.classList.remove('nf-batch-selected'));
-            return;
-        }
-        if (!window.__nfBatchClickBound) {
-            window.__nfBatchClickBound = true;
-            document.addEventListener('click', (e) => {
-                if (!document.body.classList.contains('nf-batch-mode')) return;
-                const card = e.target instanceof Element ? e.target.closest(`#content ${SEL.gallery}`) : null;
-                if (!card) return;
-                stopEvent(e);
-                card.classList.toggle('nf-batch-selected');
-                const cnt = document.querySelectorAll('#content .gallery.nf-batch-selected').length;
-                const cEl = document.querySelector('#nf-batch-bar .nf-batch-count');
-                if (cEl) cEl.textContent = `${cnt} selected`;
-            }, true);
-        }
-        if (existingBar) return;
-        const bar = document.createElement('div');
-        bar.id = 'nf-batch-bar';
-        bar.innerHTML = `
-            <strong class="nf-batch-count">0 selected</strong>
-            <button type="button" class="nf-btn nf-btn-primary nf-b-queue">+ Queue</button>
-            <button type="button" class="nf-btn nf-btn-ghost nf-b-read">Mark Read</button>
-            <button type="button" class="nf-btn nf-btn-ghost nf-b-offline">Offline</button>
-            <button type="button" class="nf-btn nf-btn-ghost nf-b-done">Done</button>
-        `;
-        const getSelected = () => [...document.querySelectorAll(`#content ${SEL.gallery}.nf-batch-selected`)].map(c => {
-            const id = c.dataset.gid || c.querySelector(SEL.cover)?.getAttribute('href')?.match(/\/g\/(\d+)/)?.[1] || '';
-            const title = c.querySelector(SEL.caption)?.textContent?.trim() || `#${id}`;
-            const cov = c.querySelector(SEL.coverImage)?.src || '';
-            return { id, title, cov };
-        }).filter(x => x.id);
-        bar.querySelector('.nf-b-queue').onclick = () => {
-            const picks = getSelected();
-            if (!picks.length) return;
-            picks.forEach(p => { if (!isQueued(p.id)) toggleQueueItem(p.id, p.title, p.cov, `/g/${p.id}/`); });
-            showToast(`Queued ${picks.length} galleries`);
-            nfToggleBatchMode(true);
-        };
-        bar.querySelector('.nf-b-read').onclick = () => {
-            const picks = getSelected();
-            if (!picks.length) return;
-            picks.forEach(p => setReadProgress(p.id, getCachedPageCount(p.id) || 1, getCachedPageCount(p.id) || 1, p.title, p.cov));
-            updateAllMarkers();
-            showToast(`Marked ${picks.length} as read`);
-            nfToggleBatchMode(true);
-        };
-        bar.querySelector('.nf-b-offline').onclick = async () => {
-            const picks = getSelected();
-            if (!picks.length) return;
-            nfToggleBatchMode(true);
-            for (const p of picks) await nfExportOrSaveGallery(p.id, 'offline');
-        };
-        bar.querySelector('.nf-b-done').onclick = () => nfToggleBatchMode(true);
-        document.body.appendChild(bar);
+        // Single batch system: delegate to the Set-based implementation
+        // (setBatchQueueMode) so card delegation, bar and count stay in sync.
+        if (forceOff) setBatchQueueMode(false);
+        else setBatchQueueMode(!isBatchQueueMode);
     }
 
     function nfInitArtistWorksStrip() {
@@ -15667,10 +15635,12 @@
     }
 
     function openAutomationRulesModal() {
-        const rules = nfExtReadJson(NF_EXT_KEYS.autoRules, [
+        const storedRules = nfExtReadJson(NF_EXT_KEYS.autoRules, null);
+        const rules = Array.isArray(storedRules) ? storedRules : [
             { enabled: true, trigger: 'rate_gte', val: 4, action: 'move_folder', target: 'Top Picks' },
             { enabled: false, trigger: 'pages_gt', val: 80, action: 'move_folder', target: 'Read Later' }
-        ]);
+        ];
+        if (!Array.isArray(storedRules)) nfExtWriteJson(NF_EXT_KEYS.autoRules, rules);
         const modal = document.createElement('div');
         modal.className = 'nf-modal-overlay active';
         const render = () => {
@@ -16509,7 +16479,7 @@
                 pill.remove();
             }
             if (settings.readerSafeExitConfirm) {
-                document.querySelectorAll('.reader-bar .back-to-gallery, a.back').forEach(a => {
+                document.querySelectorAll('.reader-bar .back-to-gallery, a.back, .reader-bar a.go-back').forEach(a => {
                     if (a.dataset.nfSafeExit === '1') return;
                     a.dataset.nfSafeExit = '1';
                     a.addEventListener('click', (e) => {
