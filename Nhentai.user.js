@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.5.6 Mobile
+// @version      4.5.7 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
@@ -143,7 +143,13 @@
         enableBreakReminder: true,
         enableSpoilerShield: false,
         enableSaveDataLean: true,
-        readerSleepTimerMin: 0
+        readerSleepTimerMin: 0,
+        enableTapZoneGhost: false,
+        readerDoubleTapCenter: 'theater',
+        cardCaptionScale: 'm',
+        hapticStrength: 'light',
+        longPressMs: 450,
+        enableLeftHandDock: false
     };
 
     const NUM_LIMITS = {
@@ -166,7 +172,8 @@
         readerNightStartHour: [18, 23, 1],
         readerNightEndHour: [4, 9, 1],
         readerNightBrightness: [30, 90, 5],
-        readerSleepTimerMin: [0, 120, 1]
+        readerSleepTimerMin: [0, 120, 1],
+        longPressMs: [200, 900, 50]
     };
 
     function numSetting(key) {
@@ -195,7 +202,10 @@
         readerTapDirection: new Set(['ltr', 'rtl']),
         readerFitMode: new Set(['default', 'fit-height', 'fit-width', 'original']),
         readerColorFilter: new Set(['none', 'grayscale', 'sepia', 'soft-contrast']),
-        accentTheme: new Set(['pink', 'purple', 'cyan', 'emerald', 'amber'])
+        accentTheme: new Set(['pink', 'purple', 'cyan', 'emerald', 'amber']),
+        readerDoubleTapCenter: new Set(['theater', 'zoom', 'bookmark', 'tags']),
+        cardCaptionScale: new Set(['s', 'm', 'l']),
+        hapticStrength: new Set(['light', 'strong'])
     };
 
     function loadSettings(stored) {
@@ -289,6 +299,18 @@
         else queueFoldersMap[sid] = clean;
         saveQueueFoldersMap();
     }
+    const QUEUE_FOLDER_GOALS_KEY = 'nhentai_flow_qfolders_goals_v1';
+    function nfGetFolderGoals() {
+        try { const g = JSON.parse(localStorage.getItem(QUEUE_FOLDER_GOALS_KEY) || '{}'); return (g && typeof g === 'object' && !Array.isArray(g)) ? g : {}; } catch (_) { return {}; }
+    }
+    function nfSetFolderGoal(name, target) {
+        const g = nfGetFolderGoals();
+        const n = Math.max(0, parseInt(target, 10) || 0);
+        if (n > 0) g[String(name)] = n;
+        else delete g[String(name)];
+        try { localStorage.setItem(QUEUE_FOLDER_GOALS_KEY, JSON.stringify(g)); } catch (_) {}
+    }
+
     function getKnownQueueFolders() {
         const defaults = ['Top Picks', 'Read Later', 'Series'];
         const set = new Set(defaults);
@@ -917,7 +939,8 @@
 
     function nfHaptic(ms = 12) {
         if (!settings.enableHaptics) return;
-        try { if (navigator.vibrate) navigator.vibrate(ms); } catch (_) {}
+        const scaled = settings.hapticStrength === 'strong' ? Math.round(Number(ms) * 2.2) : Number(ms);
+        try { if (navigator.vibrate) navigator.vibrate(scaled); } catch (_) {}
     }
 
     function clearBlacklistPlaceholder(gallery) {
@@ -1550,6 +1573,8 @@
         }
 
         const shieldedShelfIds = nfComputeSpoilerShieldIds(items, it => (it.total > 0 && it.page >= it.total) ? 'completed' : 'progress');
+        const shelfSeriesCounts = new Map();
+        items.forEach(it => { const b = nfNormalizeSeriesTitle(it.title); if (b) shelfSeriesCounts.set(b, (shelfSeriesCounts.get(b) || 0) + 1); });
 
         const shelf = existing || document.createElement('section');
         shelf.id = 'nf-continue-shelf';
@@ -1564,6 +1589,9 @@
             <div class="nf-cs-track">
                 ${items.map(item => {
                     const pct = item.total > 0 ? Math.max(2, Math.min(100, Math.round((item.page / item.total) * 100))) : 0;
+                    const etaMins = (item.total > item.page) ? Math.max(1, Math.round(((item.total - item.page) * nfGetAvgSecPerPage()) / 60)) : 0;
+                    const seriesBase = nfNormalizeSeriesTitle(item.title);
+                    const seriesCount = seriesBase ? (shelfSeriesCounts.get(seriesBase) || 0) : 0;
                     const href = item.page > 1 ? `/g/${encodeURIComponent(item.id)}/${item.page}/` : item.galleryUrl;
                     const coverSrc = item.coverUrl ? escHtml(safeUrl(item.coverUrl)) : '';
                     const cover = coverSrc
@@ -1573,7 +1601,7 @@
                         <span class="nf-cs-cover">${cover}</span>
                         <span class="nf-cs-info">
                             <span class="nf-cs-name">${escHtml(settings.cleanCardTitles && typeof nfCleanTitleText === "function" ? nfCleanTitleText(item.title) : item.title)}</span>
-                            <span class="nf-cs-progress">Page ${item.page}${item.total ? ` / ${item.total}` : ''}</span>
+                            <span class="nf-cs-progress">Page ${item.page}${item.total ? ` / ${item.total}` : ''}${seriesCount > 1 ? ` · Series ×${seriesCount}` : ''}${etaMins ? ` · ~${etaMins}m left` : ''}</span>
                         </span>
                         <span class="nf-cs-bar"><span style="width:${pct}%"></span></span>
                         <button type="button" class="nf-cs-peek" data-peek-id="${escHtml(item.id)}" title="Quick peek" aria-label="Quick peek #${escHtml(item.id)}"><i class="fa fa-eye"></i></button>
@@ -1699,6 +1727,13 @@
     let lastAppliedPageCount = null;
     let lastAppliedLangBadge = null;
 
+    function nfSyncBackupAgeDot() {
+        const staleEdge = !!settings.enableBackupReminder && (readingQueue.length > 0 || readHistoryList.length > 0);
+        const lastExp = Number(backupMeta?.lastExportAt) || 0;
+        const backupStale = staleEdge && (!lastExp || (Date.now() - lastExp) > 14 * 86400000);
+        document.getElementById('nf-settings-btn')?.classList.toggle('nf-backup-stale', backupStale);
+    }
+
     function applySettings() {
         const cl = document.body?.classList;
         if (!cl) return;
@@ -1723,6 +1758,10 @@
         cl.toggle('nf-reader-filter-grayscale', settings.readerColorFilter === 'grayscale');
         cl.toggle('nf-reader-filter-sepia', settings.readerColorFilter === 'sepia');
         cl.toggle('nf-reader-filter-soft', settings.readerColorFilter === 'soft-contrast');
+        cl.toggle('nf-cap-s', settings.cardCaptionScale === 's');
+        cl.toggle('nf-cap-l', settings.cardCaptionScale === 'l');
+        cl.toggle('nf-left-dock', !!settings.enableLeftHandDock);
+        try { nfSyncBackupAgeDot(); } catch (_) {}
         document.documentElement?.style.setProperty('--nf-strip-gap', `${numSetting('readerLongStripGap')}px`);
         document.documentElement?.style.setProperty('--nf-reader-max-w', `${numSetting('readerMaxWidthPct')}%`);
         const ACCENTS = {
@@ -2950,6 +2989,30 @@
         #image-container { transition: filter .4s ease; }
         body.nf-sleep-dim #image-container { filter: brightness(.55); }
 
+        /* --- CAPTION SCALE / LEFT DOCK / BACKUP DOT --- */
+        body.nf-cap-s .gallery .caption { font-size: 12px !important; }
+        body.nf-cap-l .gallery .caption { font-size: 16px !important; }
+        body.nf-left-dock .queue-dock { right: auto; left: 20px; align-items: flex-start; }
+        @media (max-width: 644px) { body.nf-left-dock .queue-dock { left: calc(10px + var(--nf-sar)); } }
+        #nf-settings-btn { position: relative; }
+        #nf-settings-btn.nf-backup-stale::after {
+            content: ''; position: absolute; top: 2px; right: 2px; width: 8px; height: 8px;
+            border-radius: 50%; background: #f0c75e; box-shadow: 0 0 0 2px rgba(0,0,0,.35); z-index: 3;
+        }
+
+        /* --- TAP-ZONE GHOST --- */
+        #nf-tapzones { position: fixed; inset: 0; z-index: 99995; pointer-events: none; display: flex; }
+        #nf-tapzones .nf-tz {
+            flex: 1; display: flex; align-items: flex-start; justify-content: center; padding-top: 76px;
+            font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 4px #000; background: rgba(91,38,237,.30);
+        }
+        #nf-tapzones .nf-tz-c { background: rgba(237,37,83,.22); align-items: flex-end; padding-top: 0; padding-bottom: 96px; }
+
+        /* --- SLEEP RING + YEAR HEATMAP --- */
+        #nf-autoflip-pill { background-image: conic-gradient(var(--nf-accent, #ed2553) calc(var(--nf-sleep-pct, 100) * 1%), transparent 0); }
+        .nf-heatmap-grid { display: flex; flex-wrap: wrap; gap: 2px; width: 200px; max-width: 100%; }
+        .nf-heat-cell { width: 11px; height: 11px; border-radius: 2px; background: #2a2a33; flex: 0 0 auto; }
+
         /* --- HISTORY LIST IN MODAL --- */
         .nf-hist-item {
             display: flex; align-items: center; gap: 8px; padding: 8px;
@@ -3824,6 +3887,21 @@
         nfHaptic(12);
         saveQueue(sid);
         if (index === -1 && typeof nfOnQueueAdded === 'function') nfOnQueueAdded(sid, title);
+        if (index === -1 && typeof nfNormalizeSeriesTitle === 'function') {
+            try {
+                const vBase = nfNormalizeSeriesTitle(title);
+                const vCh = typeof nfExtractChapterNum === 'function' ? nfExtractChapterNum(title) : 0;
+                if (vBase) {
+                    const dup = readingQueue.find(it => String(it.id) !== sid && nfNormalizeSeriesTitle(it.title) === vBase && (typeof nfExtractChapterNum !== 'function' || nfExtractChapterNum(it.title) === vCh));
+                    if (dup) {
+                        showUndoToast(`Similar already in queue: #${dup.id}`, () => {
+                            if (isQueueView()) renderQueuePage();
+                            else if (!document.querySelector('.queue-panel.is-visible')) document.querySelector('.queue-toggle-btn')?.click();
+                        }, 6000, 'View');
+                    }
+                }
+            } catch (_) {}
+        }
     }
 
     function isQueued(id) {
@@ -3883,7 +3961,7 @@
     }
 
     let undoBarTimer = null;
-    function showUndoToast(msg, onUndo, duration = 6000) {
+    function showUndoToast(msg, onUndo, duration = 6000, actionLabel = 'Undo') {
         if (!document.body) return;
         let bar = document.getElementById('nf-undo-bar');
         if (!bar) {
@@ -3898,7 +3976,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'nf-btn nf-btn-primary';
-        btn.textContent = 'Undo';
+        btn.textContent = String(actionLabel || 'Undo');
         btn.onclick = () => {
             clearTimeout(undoBarTimer);
             bar.remove();
@@ -3920,14 +3998,32 @@
         if (isQueueView()) renderQueuePage();
     }
 
+    const QUEUE_RESTORE_POINT_KEY = 'nhentai_flow_queue_restore_v1';
+    function nfSaveQueueRestorePoint() {
+        try { localStorage.setItem(QUEUE_RESTORE_POINT_KEY, JSON.stringify({ ts: Date.now(), items: nfQueueSnapshot(), folders: { ...queueFoldersMap } })); } catch (_) {}
+    }
+    function nfGetQueueRestorePoint() {
+        try { const p = JSON.parse(localStorage.getItem(QUEUE_RESTORE_POINT_KEY) || 'null'); return (p && Array.isArray(p.items)) ? p : null; } catch (_) { return null; }
+    }
+    function nfRestoreQueueRestorePoint() {
+        const p = nfGetQueueRestorePoint();
+        if (!p) return false;
+        queueFoldersMap = (p.folders && typeof p.folders === 'object' && !Array.isArray(p.folders)) ? p.folders : {};
+        saveQueueFoldersMap();
+        nfRestoreQueueSnapshot(p.items);
+        return true;
+    }
+
     function nfRemoveQueueItems(idSet, label) {
         const ids = new Set([...idSet].map(String));
         if (!ids.size) return 0;
         const snapshot = nfQueueSnapshot();
         const before = readingQueue.length;
-        readingQueue = readingQueue.filter(it => !ids.has(String(it.id)));
-        const removed = before - readingQueue.length;
+        const nextQueue = readingQueue.filter(it => !ids.has(String(it.id)));
+        const removed = before - nextQueue.length;
         if (removed <= 0) return 0;
+        nfSaveQueueRestorePoint();
+        readingQueue = nextQueue;
         rebuildQueueSet();
         saveQueue();
         if (isQueueView()) renderQueuePage();
@@ -3948,6 +4044,7 @@
         ['progress', 'Reading'],
         ['almost', 'Almost Done'],
         ['unread', 'Unread'],
+        ['stale', 'Stale'],
         ['completed', 'Finished'],
         ['known', 'Pages']
     ];
@@ -3973,16 +4070,18 @@
     function matchesQueueStatus(item, status) {
         if (!status || status === 'all') return true;
         if (status === 'known') return getCachedPageCount(item?.id) > 0;
+        if (status === 'stale') return !!(item && Number.isFinite(item.addedAt) && (Date.now() - item.addedAt) > 30 * 86400000 && getQueueItemStatus(item) === 'unread');
         if (status === 'almost') return isQueueItemAlmostDone(item);
         return getQueueItemStatus(item) === status;
     }
 
     function queueStatusCounts(list = readingQueue) {
-        const counts = { all: 0, progress: 0, almost: 0, unread: 0, completed: 0, known: 0 };
+        const counts = { all: 0, progress: 0, almost: 0, unread: 0, stale: 0, completed: 0, known: 0 };
         list.forEach(item => {
             counts.all++;
             const status = getQueueItemStatus(item);
             if (status in counts) counts[status]++;
+            if (matchesQueueStatus(item, 'stale')) counts.stale++;
             if (isQueueItemAlmostDone(item)) counts.almost++;
             if (getCachedPageCount(item.id) > 0) counts.known++;
         });
@@ -3991,7 +4090,7 @@
 
     function queueStatusChipsKey(activeStatus, counts) {
         const c = counts || queueStatusCounts();
-        return `${activeStatus}|${c.all}|${c.progress}|${c.almost}|${c.unread}|${c.completed}|${c.known}`;
+        return `${activeStatus}|${c.all}|${c.progress}|${c.almost}|${c.unread}|${c.stale || 0}|${c.completed}|${c.known}`;
     }
 
     function queueStatusChipsHtml(activeStatus, counts) {
@@ -4153,6 +4252,8 @@
                     <span style="font-size:12px;color:${count ? '#ffd166' : '#7ee2a0'};">${count}</span>
                 </div>${inner || ''}
             </div>`;
+        const restorePoint = nfGetQueueRestorePoint();
+
         document.getElementById('nf-qdoctor-modal')?.remove();
         const modal = document.createElement('div');
         modal.id = 'nf-qdoctor-modal';
@@ -4170,7 +4271,10 @@
                     ${section('fa-file-alt', 'No cached page count', unknownPages.length, '<div style="color:#999;font-size:11.5px;margin-top:2px;">Counts load on reveal; Doctor never fetches them.</div>')}
                     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:2px;">
                         <button type="button" class="nf-btn nf-btn-primary nf-qdoc-finished" ${finished.length ? '' : 'disabled'}>Remove finished (${finished.length})</button>
+                        <button type="button" class="nf-btn nf-btn-ghost nf-qdoc-archive" ${finished.length ? '' : 'disabled'}>Archive finished (${finished.length})</button>
                         <button type="button" class="nf-btn nf-btn-ghost nf-qdoc-dups" ${dupIds.length ? '' : 'disabled'}>Remove duplicates (${dupIds.length})</button>
+                        <button type="button" class="nf-btn nf-btn-primary nf-qdoc-applyall" ${(finished.length || dupIds.length) ? '' : 'disabled'}>Apply all safe fixes</button>
+                        <button type="button" class="nf-btn nf-btn-ghost nf-qdoc-restore" ${restorePoint ? '' : 'disabled'}>Restore snapshot${restorePoint ? ` (${restorePoint.items.length} items)` : ''}</button>
                         <button type="button" class="nf-btn nf-btn-ghost nf-qdoc-copy">Copy report</button>
                     </div>
                 </div>
@@ -4179,6 +4283,53 @@
         modal.querySelector('.nf-modal-close').onclick = close;
         modal.onclick = (e) => { if (e.target === modal) close(); };
         modal.querySelector('.nf-qdoc-finished').onclick = () => { close(); removeCompletedFromQueue(); };
+        const archiveBtn = modal.querySelector('.nf-qdoc-archive');
+        if (archiveBtn) {
+            archiveBtn.onclick = () => {
+                const ids = new Set(finished.map(it => String(it.id)));
+                if (!ids.size) return;
+                const snapQ = nfQueueSnapshot();
+                const snapF = { ...queueFoldersMap };
+                nfSaveQueueRestorePoint();
+                ids.forEach(id => setQueueFolder(id, 'Finished'));
+                const before = readingQueue.length;
+                readingQueue = readingQueue.filter(it => !ids.has(String(it.id)));
+                const removed = before - readingQueue.length;
+                rebuildQueueSet();
+                saveQueue();
+                if (isQueueView()) renderQueuePage();
+                close();
+                showUndoToast(`Archived ${removed} finished to "Finished"`, () => {
+                    queueFoldersMap = snapF;
+                    saveQueueFoldersMap();
+                    nfRestoreQueueSnapshot(snapQ);
+                    showToast('Queue restored');
+                });
+            };
+        }
+        const applyAllBtn = modal.querySelector('.nf-qdoc-applyall');
+        if (applyAllBtn) {
+            applyAllBtn.onclick = () => {
+                const finIds = new Set(finished.map(it => String(it.id)));
+                const remaining = readingQueue.filter(it => !finIds.has(String(it.id)));
+                const seen = new Map();
+                const dupSet = new Set();
+                remaining.forEach(it => {
+                    const base = typeof nfNormalizeSeriesTitle === 'function' ? nfNormalizeSeriesTitle(it.title) : '';
+                    if (!base) return;
+                    const k = `${base}|${typeof nfExtractChapterNum === 'function' ? nfExtractChapterNum(it.title) : 0}`;
+                    if (seen.has(k) && seen.get(k) !== String(it.id)) dupSet.add(String(it.id));
+                    else seen.set(k, String(it.id));
+                });
+                const all = new Set([...finIds, ...dupSet]);
+                close();
+                if (all.size) nfRemoveQueueItems(all, 'Removed finished + duplicates');
+            };
+        }
+        const restoreBtn = modal.querySelector('.nf-qdoc-restore');
+        if (restoreBtn) {
+            restoreBtn.onclick = () => { close(); if (nfRestoreQueueRestorePoint()) showToast('Queue snapshot restored'); else showToast('No snapshot found'); };
+        }
         modal.querySelector('.nf-qdoc-dups').onclick = () => { close(); nfRemoveQueueItems(new Set(dupIds), 'Removed duplicates'); };
         modal.querySelector('.nf-qdoc-copy').onclick = async () => {
             const report = [
@@ -4242,6 +4393,22 @@
         });
         clustered.sort((a, b) => (a.groupIdx - b.groupIdx) || (a.idx - b.idx));
         return clustered.map(c => c.item);
+    }
+
+    function nfWeightedQueuePick(list) {
+        const pool = Array.isArray(list) ? list.filter(Boolean) : [];
+        if (!pool.length) return null;
+        const weights = pool.map(it => {
+            const st = getQueueItemStatus(it);
+            return st === 'unread' ? 3 : (st === 'completed' ? 1 : 2);
+        });
+        const totalW = weights.reduce((a, b) => a + b, 0);
+        let roll = Math.random() * totalW;
+        for (let i = 0; i < pool.length; i++) {
+            roll -= weights[i];
+            if (roll <= 0) return pool[i];
+        }
+        return pool[pool.length - 1];
     }
 
     function getQueueResumeCandidate(list = readingQueue) {
@@ -4551,7 +4718,8 @@
         if (folderSel) {
             const folders = getKnownQueueFolders();
             const extraFolderOpt = (dockFilterFolder && dockFilterFolder !== 'all' && !folders.includes(dockFilterFolder)) ? `<option value="${escHtml(dockFilterFolder)}">${escHtml(dockFilterFolder)}</option>` : '';
-            folderSel.innerHTML = `<option value="all">All Folders</option>` + folders.map(f => `<option value="${escHtml(f)}">${escHtml(f)}</option>`).join('') + extraFolderOpt + `<option value="__new__">+ New Folder...</option>`;
+            const folderGoals = nfGetFolderGoals();
+            folderSel.innerHTML = `<option value="all">All Folders</option>` + folders.map(f => { const n = readingQueue.filter(it => getQueueFolder(it.id) === f).length; const g = folderGoals[f]; return `<option value="${escHtml(f)}">${escHtml(f)} (${n}${g ? '/' + g : ''})</option>`; }).join('') + extraFolderOpt + `<option value="__new__">+ New Folder...</option>`;
             folderSel.value = (dockFilterFolder === 'all' || folders.includes(dockFilterFolder)) ? dockFilterFolder : 'all';
         }
         const filteredQueue = filterQueueList(readingQueue, dockFilterQuery, dockFilterStatus, dockFilterFolder);
@@ -4690,6 +4858,7 @@
                 </div>
                 <div class="nf-q-folder-row">
                     <select class="nf-q-folder-select" aria-label="Filter queue by folder"></select>
+                    <button type="button" class="nf-q-folder-goal" title="Set target count for the selected folder"><i class="fa fa-bullseye"></i></button>
                     <button type="button" class="nf-q-tag-pick" title="Pick a random queued gallery by tag or artist"><i class="fa fa-filter"></i> Tag Pick</button>
                 </div>
                 <div class="nf-q-status-row" role="group" aria-label="Filter queue by status"></div>
@@ -4805,13 +4974,7 @@
         if (randQBtn) {
             randQBtn.onclick = () => {
                 if (!readingQueue.length) { showToast('Queue is empty'); return; }
-                const unread = readingQueue.filter(it => {
-                    const p = getReadProgress(it.id);
-                    const tot = p?.total || queueItemPageCount(it);
-                    return !(p && tot > 0 && p.page >= tot);
-                });
-                const pool = unread.length ? unread : readingQueue;
-                const pick = pool[Math.floor(Math.random() * pool.length)];
+                const pick = nfWeightedQueuePick(readingQueue);
                 if (!pick) return;
                 const prog = getReadProgress(pick.id);
                 const url = `/g/${pick.id}/${prog && prog.page > 1 ? prog.page : 1}/`;
@@ -4846,6 +5009,20 @@
                 updateQueueWidget();
             });
         }
+        const folderGoalBtn = dock.querySelector('.nf-q-folder-goal');
+        if (folderGoalBtn) {
+            folderGoalBtn.onclick = () => {
+                if (!dockFilterFolder || dockFilterFolder === 'all') { showToast('Pick a folder first, then set its goal'); return; }
+                const cur = nfGetFolderGoals()[dockFilterFolder] || '';
+                const val = window.prompt(`Target count for folder "${dockFilterFolder}" (0 = clear):`, String(cur));
+                if (val === null) return;
+                const n = parseInt(val, 10) || 0;
+                nfSetFolderGoal(dockFilterFolder, n);
+                updateQueueWidget();
+                showToast(n > 0 ? `Folder goal set: ${dockFilterFolder} (${n})` : 'Folder goal cleared');
+            };
+        }
+
         const expLinksBtn = dock.querySelector('.queue-export-links');
         if (expLinksBtn) {
             expLinksBtn.onclick = async () => {
@@ -5343,10 +5520,9 @@
         randPickBtn.textContent = 'Random Pick';
         randPickBtn.title = 'Open a random unread or in-progress gallery from this queue view';
         randPickBtn.onclick = () => {
-            const pool = filteredItems.filter(it => getQueueItemStatus(it) !== 'completed');
-            const list = pool.length ? pool : filteredItems;
-            if (!list.length) { showToast('Queue is empty'); return; }
-            openQueueItem(list[Math.floor(Math.random() * list.length)]);
+            const pick = nfWeightedQueuePick(filteredItems);
+            if (!pick) { showToast('Queue is empty'); return; }
+            openQueueItem(pick);
         };
 
         const cleanDupBtn = document.createElement('button');
@@ -5456,6 +5632,28 @@
             doctorBtn.onclick = () => openQueueDoctorModal();
             rightGroup.appendChild(doctorBtn);
 
+            const exportBtn = document.createElement('button');
+            exportBtn.className = 'btn-q-tool nf-q-export-btn';
+            exportBtn.style.marginRight = '8px';
+            exportBtn.setAttribute('data-text', 'Export');
+            exportBtn.textContent = 'Export';
+            exportBtn.title = 'Download queue as an HTML bookmarks file';
+            exportBtn.onclick = () => {
+                const links = readingQueue.map(it => `    <DT><A HREF="${escHtml(it.galleryUrl || `/g/${it.id}/`)}" ADD_DATE="${Math.floor((Number(it.addedAt) || Date.now()) / 1000)}">${escHtml(it.title || `#${it.id}`)}</A>`).join('\n');
+                const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<!-- NHentai Flow queue export -->\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>NHentai Flow Queue</TITLE>\n<H1>NHentai Flow Queue</H1>\n<DL><p>\n${links}\n</DL><p>`;
+                const blob = new Blob([html], { type: 'text/html' });
+                const u = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = u;
+                a.download = 'nhentai-flow-queue.html';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(u), 1000);
+                showToast(`Exported ${readingQueue.length} queue links`);
+            };
+            rightGroup.appendChild(exportBtn);
+
             const pruneCompletedBtn = document.createElement('button');
             pruneCompletedBtn.className = 'btn-q-tool';
             pruneCompletedBtn.style.marginLeft = '8px';
@@ -5505,6 +5703,7 @@
                 if (confirm(`Clear all ${readingQueue.length} items from your reading queue?`)) {
                     const snapshot = nfQueueSnapshot();
                     const count = readingQueue.length;
+                    nfSaveQueueRestorePoint();
                     readingQueue = [];
                     queuePageFilterQuery = '';
                     queuePageFilterStatus = 'all';
@@ -5608,6 +5807,8 @@
             bulkBar.innerHTML = `
                 <button type="button" class="btn-q-tool nf-q-bulk-folder"><i class="fa fa-folder"></i> Move Filtered to Folder</button>
                 <button type="button" class="btn-q-tool nf-q-bulk-done"><i class="fa fa-check"></i> Mark Filtered Done</button>
+                <button type="button" class="btn-q-tool nf-q-bulk-pin"><i class="fa fa-thumbtack"></i> Pin Filtered</button>
+                <button type="button" class="btn-q-tool nf-q-bulk-unpin"><i class="fa fa-thumbtack"></i> Unpin Filtered</button>
             `;
             bulkBar.querySelector('.nf-q-bulk-folder').onclick = () => {
                 const folder = window.prompt(`Move ${filteredItems.length} filtered item(s) to folder:`, '');
@@ -5625,6 +5826,8 @@
                 renderQueuePage();
                 showToast(`Marked ${filteredItems.length} item(s) completed`);
             };
+            bulkBar.querySelector('.nf-q-bulk-pin').onclick = () => { filteredItems.forEach(it => { it.pinned = true; }); saveQueue(); renderQueuePage(); showToast(`Pinned ${filteredItems.length} item(s)`); };
+            bulkBar.querySelector('.nf-q-bulk-unpin').onclick = () => { filteredItems.forEach(it => { delete it.pinned; }); saveQueue(); renderQueuePage(); showToast(`Unpinned ${filteredItems.length} item(s)`); };
             content.appendChild(bulkBar);
         }
 
@@ -7535,6 +7738,7 @@
 
     let nfSleepDeadline = 0;
     let nfSleepTimerInt = null;
+    let nfSleepTotalMs = 0;
     function nfSleepDisarm() {
         nfSleepDeadline = 0;
         if (nfSleepTimerInt) { clearInterval(nfSleepTimerInt); nfSleepTimerInt = null; }
@@ -7545,6 +7749,7 @@
         const mins = Number(numSetting('readerSleepTimerMin')) || 0;
         if (mins <= 0) return;
         nfSleepDeadline = Date.now() + mins * 60000;
+        nfSleepTotalMs = mins * 60000;
         nfSleepTimerInt = setInterval(() => {
             const pill = document.getElementById('nf-autoflip-pill');
             if (pill && readerAutoActive) {
@@ -7552,6 +7757,7 @@
                 const mm = Math.floor(left / 60);
                 const ss = String(left % 60).padStart(2, '0');
                 pill.innerHTML = `<i class="fa fa-pause"></i> Auto ${numSetting('readerAutoAdvanceSec')}s · ☾ ${mm}:${ss}`;
+                pill.style.setProperty('--nf-sleep-pct', String(nfSleepTotalMs ? Math.max(0, Math.min(100, Math.round(((nfSleepDeadline - Date.now()) / nfSleepTotalMs) * 100))) : 100));
             }
             if (Date.now() >= nfSleepDeadline) {
                 nfSleepDisarm();
@@ -8394,7 +8600,8 @@
                     }
                 }
 
-                if (settings.readerDoubleTapTheater && dt < 280 && Math.abs(dx) < 18 && Math.abs(dy) < 18) {
+                const centerAction = settings.readerDoubleTapCenter || 'theater';
+                if (centerAction !== 'zoom' && dt < 280 && Math.abs(dx) < 18 && Math.abs(dy) < 18) {
                     const rect = imageContainer.getBoundingClientRect();
                     const ratio = rect.width ? (endX - rect.left) / rect.width : 0.5;
                     if (ratio >= 0.32 && ratio <= 0.68) {
@@ -8402,7 +8609,20 @@
                         if (now - lastCenterTapTime < 340 && Math.hypot(endX - lastCenterTapX, endY - lastCenterTapY) < 40) {
                             lastCenterTapTime = 0;
                             suppressReaderClickUntil = now + 450;
-                            toggleReaderFullscreen();
+                            if (centerAction === 'bookmark') {
+                                const bmM = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/);
+                                if (bmM) {
+                                    const pgNum = parseInt(bmM[2], 10) || 1;
+                                    const addedBm = togglePageBookmark(bmM[1], pgNum);
+                                    syncReaderBookmarkButtons();
+                                    showToast(addedBm ? `Bookmarked p.${pgNum}` : `Removed bookmark p.${pgNum}`);
+                                }
+                            } else if (centerAction === 'tags') {
+                                const tgM = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/);
+                                if (tgM) openInReaderTagsModal(tgM[1]);
+                            } else if (settings.readerDoubleTapTheater) {
+                                toggleReaderFullscreen();
+                            }
                         } else {
                             lastCenterTapTime = now;
                             lastCenterTapX = endX;
@@ -8679,6 +8899,24 @@
                             if (im.dataset.fb && im.src !== im.dataset.fb) im.src = im.dataset.fb;
                         }, { once: true });
                     });
+                    if (!strip.querySelector('.nf-fs-next-bm')) {
+                        const nb = document.createElement('button');
+                        nb.type = 'button';
+                        nb.className = 'nf-btn nf-btn-ghost nf-fs-next-bm';
+                        nb.textContent = '★ Next';
+                        nb.style.cssText = 'position:sticky;left:8px;align-self:center;z-index:3;flex:0 0 auto;';
+                        nb.onclick = (e) => {
+                            e.preventDefault();
+                            const cur = parseInt(window.location.pathname.match(/\/g\/\d+\/(\d+)/)?.[1] || '1', 10) || 1;
+                            const bms = [...strip.querySelectorAll('.nf-fs-thumb.is-bookmarked')];
+                            if (!bms.length) { showToast('No scene bookmarks yet'); return; }
+                            const pgOf = t => parseInt((t.getAttribute('href') || '').split('/').filter(Boolean).pop(), 10) || 1;
+                            const next = bms.find(t => pgOf(t) > cur) || bms[0];
+                            strip.dataset.nfFsJump = String(pgOf(next));
+                            next.scrollIntoView({ inline: 'center', block: 'nearest' });
+                        };
+                        strip.prepend(nb);
+                    }
                 }
                 strip.querySelector('.nf-fs-thumb.is-current')?.scrollIntoView({ inline: 'center', block: 'nearest' });
             };
@@ -9001,6 +9239,23 @@
                     }, 1800);
                 }
             };
+        }
+
+        if (settings.enableSeriesAutoLink && typeof nfFindNextChapter === 'function') {
+            const knownTitle = getKnownGalleryInfo(gid)?.title || curMeta?.title || '';
+            if (knownTitle) {
+                nfFindNextChapter(gid, knownTitle).then(ch => {
+                    if (!ch || !ch.id || !prompt.isConnected || prompt.querySelector('.nf-rep-next-ch')) return;
+                    const actsEl = prompt.querySelector('.nf-rep-actions');
+                    if (!actsEl) return;
+                    const a = document.createElement('a');
+                    a.href = `/g/${escHtml(ch.id)}/`;
+                    a.className = 'nf-rep-btn nf-rep-next-ch';
+                    a.innerHTML = `<i class="fa fa-step-forward"></i> Next Chapter`;
+                    a.title = String(ch.title || '').slice(0, 80);
+                    actsEl.appendChild(a);
+                }).catch(() => {});
+            }
         }
 
         document.body.appendChild(prompt);
@@ -10246,7 +10501,7 @@
                     item.classList.add('is-dragging');
                     if (navigator.vibrate) navigator.vibrate(50);
                     setBodyScrollLock('saved-search-dnd', true);
-                }, 450);
+                }, numSetting('longPressMs'));
             }, { passive: true });
 
             listElement.addEventListener('touchmove', (e) => {
@@ -11096,10 +11351,18 @@
         const day = new Date();
         day.setHours(0, 0, 0, 0);
         if (!activityByDay.has(dayKey(day.getTime()))) day.setDate(day.getDate() - 1);
-        while (activityByDay.has(dayKey(day.getTime()))) {
+        const freezeKey = 'nhentai_flow_streak_freeze_v1';
+        let freezeDate = '';
+        try { freezeDate = localStorage.getItem(freezeKey) || ''; } catch (_) {}
+        let freezeUsedInCalc = false;
+        while (activityByDay.has(dayKey(day.getTime())) || (!freezeUsedInCalc && freezeDate && dayKey(day.getTime()) === freezeDate)) {
+            if (!activityByDay.has(dayKey(day.getTime()))) freezeUsedInCalc = true;
             streak++;
             day.setDate(day.getDate() - 1);
         }
+        const freezeRecent = !!(freezeDate && (Date.now() - new Date(`${freezeDate}T00:00:00`).getTime() < 7 * 86400000));
+        const yestKey = dayKey(Date.now() - 86400000);
+        const freezeEligible = !freezeRecent && streak >= 1 && activityByDay.has(dayKey(Date.now())) && !activityByDay.has(yestKey) && !freezeUsedInCalc;
 
         const mostActive = [...activityByDay.entries()]
             .sort((a, b) => b[1].size - a[1].size || b[0].localeCompare(a[0]))[0];
@@ -11179,6 +11442,14 @@
         favCache.forEach(fid => addStatMeta(fid));
         const topStatsTags = [...topEntityCounts.values()].sort((a, b) => b.count - a.count).slice(0, 10);
 
+        const startOfTodayTs = new Date();
+        startOfTodayTs.setHours(0, 0, 0, 0);
+        let pagesToday = 0;
+        Object.entries(readProgressMap).forEach(([id, prog]) => {
+            if (prog && Number(prog.ts) >= startOfTodayTs.getTime()) pagesToday += Math.min(prog.page || 1, (Number(prog.total) || prog.page || 1));
+        });
+        const todayMins = Math.max(0, Math.round((pagesToday * nfGetAvgSecPerPage()) / 60));
+
         const details = [
             { icon: 'fa-heart', label: 'Favorites', value: fmtNum(favCache.size) },
             { icon: 'fa-clock', label: 'Queue', value: fmtNum(readingQueue.length) },
@@ -11187,12 +11458,28 @@
             { icon: 'fa-sticky-note', label: 'Gallery Notes', value: fmtNum(noteCount) },
             { icon: 'fa-calendar-day', label: 'Most Active Day', value: escHtml(mostActiveLabel) },
             { icon: 'fa-calendar-alt', label: 'Active Days', value: fmtNum(activityByDay.size) },
+            { icon: 'fa-clock-o', label: 'Reading Time Today', value: `~${fmtNum(todayMins)}m` },
             { icon: 'fa-download', label: 'Last Export', value: escHtml(lastExportLabel) },
             { icon: 'fa-database', label: 'Cached Metadata', value: fmtNum(metaIds.size) },
             { icon: 'fa-book', label: 'Known Page Counts', value: fmtNum(knownTotals) },
             { icon: 'fa-hdd', label: 'Persistent Page Counts', value: fmtNum(Object.keys(pageCountCache).length) },
             { icon: 'fa-ban', label: 'Blacklist Rules', value: fmtNum(getRawBlacklistEntries().length) }
         ];
+
+        const heatYearHtml = (() => {
+            const cells = [];
+            const maxC = Math.max(1, ...[...activityByDay.values()].map(s => s.size));
+            for (let offset = 181; offset >= 0; offset--) {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                d.setDate(d.getDate() - offset);
+                const key = dayKey(d.getTime());
+                const c = activityByDay.get(key)?.size || 0;
+                const bg = c ? `background:var(--nf-accent, #ed2553);opacity:${(0.25 + (c / maxC) * 0.75).toFixed(2)}` : '';
+                cells.push(`<span class="nf-heat-cell" ${bg ? `style="${bg}"` : ''} title="${key}: ${c} galler${c === 1 ? 'y' : 'ies'}"></span>`);
+            }
+            return `<div style="margin-top:12px;"><div style="font-size:12px;font-weight:800;color:#bbb;text-transform:uppercase;margin-bottom:6px;">Last 6 Months Activity</div><div class="nf-heatmap-grid">${cells.join('')}</div></div>`;
+        })();
 
         overlay.innerHTML = `
             <div class="nf-modal" role="dialog" aria-modal="true" aria-labelledby="nf-stats-title" tabindex="-1">
@@ -11253,8 +11540,13 @@
             <div style="font-size:12px;color:#b8bfd4;">${fmtNum(wrapPages7d)} pages · ${fmtNum(completed7d)} finished · ${fmtNum(streak)}d streak</div>
             ${topWrapArtists.length ? `<div class="nf-wrapup-chips">${topWrapArtists.map(([n, c]) => `<span class="nf-wrapup-chip">🎨 ${escHtml(n)} (${c})</span>`).join('')}</div>` : ''}
             ${topWrapTags.length ? `<div class="nf-wrapup-chips">${topWrapTags.map(([n, c]) => `<span class="nf-wrapup-chip">#${escHtml(n)} (${c})</span>`).join('')}</div>` : ''}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                <button type="button" class="nf-btn nf-btn-ghost nf-copy-wrap"><i class="fa fa-copy"></i> Copy wrap</button>
+                ${freezeEligible ? `<button type="button" class="nf-btn nf-btn-ghost nf-streak-freeze"><i class="fa fa-snowflake"></i> Use streak freeze (cover yesterday)</button>` : ''}
+            </div>
         </div>
         ${nfRenderTasteHeatmapHtml()}
+        ${heatYearHtml}
                     <p class="nf-stats-note">
                         Everything is stored locally in this browser. Use Export to keep a backup before clearing site data.
                         ${(!lastExportAt && (readingQueue.length || favCache.size || readHistoryList.length || noteCount))
@@ -11303,6 +11595,28 @@
             await copyToClipboard(JSON.stringify(info, null, 2));
             flashButton(dbgBtn, '<i class="fa fa-check"></i> Copied');
         };
+        const copyWrapBtn = overlay.querySelector('.nf-copy-wrap');
+        if (copyWrapBtn) {
+            copyWrapBtn.onclick = async () => {
+                const lines = [
+                    `NHentai Flow — 7-Day Wrap (${new Date().toLocaleDateString()})`,
+                    `Pages reached: ${wrapPages7d} · Finished: ${completed7d} · Streak: ${streak}d`,
+                    topWrapArtists.length ? `Top artists: ${topWrapArtists.map(([n, c]) => `${n} (${c})`).join(', ')}` : '',
+                    topWrapTags.length ? `Top tags: ${topWrapTags.map(([n, c]) => `#${n} (${c})`).join(', ')}` : ''
+                ].filter(Boolean).join('\n');
+                await copyToClipboard(lines);
+                flashButton(copyWrapBtn, '<i class="fa fa-check"></i> Copied');
+            };
+        }
+        const freezeBtn = overlay.querySelector('.nf-streak-freeze');
+        if (freezeBtn) {
+            freezeBtn.onclick = () => {
+                try { localStorage.setItem(freezeKey, yestKey); } catch (_) {}
+                showToast('Streak freeze used for yesterday');
+                close();
+                openDataSummaryModal();
+            };
+        }
         overlay.querySelectorAll('.nf-goal-input').forEach(input => {
             input.addEventListener('change', () => {
                 const key = input.dataset.goalKey;
@@ -11549,11 +11863,25 @@
             }
         }
 
-        function chooseMode() {
+        function chooseMode(data) {
             return new Promise(resolve => {
                 const previousFocus = document.activeElement;
                 const overlay = document.createElement('div');
                 overlay.className = 'nf-modal-overlay active';
+
+                const countOf = (v) => Array.isArray(v) ? v.length : (v && typeof v === 'object' ? Object.keys(v).length : 0);
+                const previewLines = [];
+                if (data) {
+                    if (has(data, 'queue')) previewLines.push(`Queue: ${countOf(data.queue)}`);
+                    if (has(data, 'favorites')) previewLines.push(`Favorites: ${countOf(data.favorites)}`);
+                    if (has(data, 'readProgress')) previewLines.push(`Reading progress: ${countOf(data.readProgress)}`);
+                    if (has(data, 'readHistory')) previewLines.push(`History: ${countOf(data.readHistory)}`);
+                    if (has(data, 'pageCounts')) previewLines.push(`Page counts: ${countOf(data.pageCounts)}`);
+                    if (has(data, 'galleryNotes')) previewLines.push(`Gallery notes: ${countOf(data.galleryNotes)}`);
+                    if (has(data, 'savedSearches')) previewLines.push(`Saved searches: ${countOf(data.savedSearches?.saved)}`);
+                    if (has(data, 'settings')) previewLines.push('Settings: included');
+                }
+                const previewHtml = previewLines.length ? `<p style="background:#202026;border-radius:8px;padding:8px 10px;"><strong>Backup contents:</strong><br>${previewLines.join('<br>')}</p>` : '';
 
                 overlay.innerHTML = `
                 <div class="nf-modal" role="dialog" aria-modal="true" aria-labelledby="nf-import-title" tabindex="-1">
@@ -11564,6 +11892,7 @@
                         <p><strong>Merge:</strong> keeps current queue items and adds new ones without duplicate IDs. Imported searches, including separators and duplicates, are appended to the end. Current settings, favorites, reading progress, history, page counts, notes, and backup metadata are preserved and combined.</p>
                         <p><strong>Replace:</strong> overwrites your current queue, saved searches, settings, favorites, reading progress, history, page counts, notes, and backup metadata with the backup.</p>
                         <p><strong>Note:</strong> Merging the same file again will duplicate the imported block of saved searches.</p>
+                        ${previewHtml}
                     </div>
                     <div class="nf-modal-footer" style="justify-content:end">
                         <div class="nf-footer-actions" style="flex-wrap:wrap">
@@ -11626,7 +11955,7 @@
                 return;
             }
 
-            const mode = await chooseMode();
+            const mode = await chooseMode(data);
             if (mode === 'cancel') return;
 
             const merge = mode === 'merge';
@@ -11915,6 +12244,7 @@
             };
             document.body.appendChild(btn);
         }
+        try { nfSyncBackupAgeDot(); } catch (_) {}
     }
 
     const SETTINGS_UI = [
@@ -11952,7 +12282,9 @@
             ['enableCardQuickPeek', 'Mobile Card Quick-Peek sheet', 'Show a compact info button on cards to peek full title, notes, and quick actions.'],
             ['highlightVisited', 'Highlight visited', 'Mark galleries you have already opened.'],
             ['enableContextMenu', 'Context menu', 'Right-click (or long-press on touch) a card for quick actions.'],
-            ['enableHaptics', 'Mobile haptic vibration', 'Subtle vibration feedback on page flips, bookmarks, and queue actions.']
+            ['enableHaptics', 'Mobile haptic vibration', 'Subtle vibration feedback on page flips, bookmarks, and queue actions.'],
+            { select: 'hapticStrength', depends: 'enableHaptics', name: 'Haptic strength', desc: 'Length multiplier for vibration feedback.', options: [['light', 'Light'], ['strong', 'Strong']] },
+            { select: 'cardCaptionScale', name: 'Card caption text size', desc: 'Size of gallery card titles on listing grids.', options: [['s', 'Small'], ['m', 'Normal'], ['l', 'Large']] }
         ]},
         { title: 'Gallery Page & Series', key: 'gallery', group: 'Browsing & Cards', icon: 'fa-palette', color: '#f43f5e', sub: 'Artist strip, chapter auto-linker, tag select', items: [
             ['showArtistWorksStrip', 'Gallery "More by This Artist" strip', 'Show a horizontal shelf of other works by the same artist on gallery pages.'],
@@ -11978,6 +12310,9 @@
             ['readerMagnifierLoupe', 'Magnifier Loupe (hold center)', 'Touch-and-hold the center of a reader page for a 2.5x zoom lens.'],
             ['readerDoubleTapTheater', 'Double-tap center for theater mode', 'Double-tap the center of a reader page on touch screens to toggle fullscreen/theater mode.'],
             ['readerDoubleTapZoom', 'Double-tap center for 2x zoom', 'Double-tap the center of a reader page to zoom 2x on your tap point.'],
+            { select: 'readerDoubleTapCenter', name: 'Double-tap center action', desc: 'What double-tapping the page center does. Overrides the theater/zoom toggles above when set to Bookmark or Tags.', options: [['theater', 'Theater mode'], ['zoom', '2x Zoom'], ['bookmark', 'Toggle bookmark'], ['tags', 'Show gallery tags']] },
+            ['enableTapZoneGhost', 'Tap-zone ghost overlay', 'Hold near a screen edge in the reader to briefly highlight the tap zones.'],
+            { range: 'longPressMs', name: 'Long-press duration', desc: 'How long a touch-and-hold counts as a long-press (drag activation, zone ghost).', fmt: v => `${v}ms` },
             ['readerSafeExitConfirm', 'Confirm exit on long unfinished galleries', 'Prompt before backing out of an unfinished 50+ page gallery in the reader.'],
             ['readerSingleTapTheaterToggle', 'Single-tap center exits theater', 'When in fullscreen/theater mode, tapping the center toggles bars instead of only showing the exit icon.'],
             ['readerTwoFingerBookmark', 'Two-finger tap to bookmark', 'Tap with two fingers anywhere in the reader to toggle a bookmark on the current page.'],
@@ -12015,7 +12350,7 @@
             ['enableReaderProgressBar', 'Top-edge thin progress bar', 'Show a 2px progress line at the top edge of the screen while reading.'],
             ['showReaderRemainingTime', 'Reader remaining-time HUD', 'Show an auto-hiding ~Xm left pill in the reader based on your personal pace.'],
             ['enableReaderWakeLock', 'Keep screen awake while reading', 'Prevent your phone screen from dimming or locking on reader pages.'],
-            ['enableSaveDataLean', 'Auto-lean mode on Save-Data', 'When the browser reports Save-Data/metered connection, temporarily disable WebGL sharpen, auto-crop, ambient tint and page preloading for this session.']
+            ['enableSaveDataLean', 'Auto-lean on Save-Data / low battery', 'When the browser reports Save-Data/metered connection or battery below 20%, temporarily disable WebGL sharpen, auto-crop, ambient tint and page preloading for this session.']
         ]},
         { title: 'Long-Strip & Image Pro', key: 'rpro', group: 'Reader', icon: 'fa-magic', color: '#a855f7', sub: 'Long-strip, spread, GPU sharpen, auto-crop, OCR', items: [
             ['readerLongStrip', 'Vertical Long-Strip mode', 'Stack remaining pages vertically inside the reader so you can scroll straight through.'],
@@ -12046,7 +12381,8 @@
             { toggle: 'enableContinueShelf', depends: 'enableReadProgress', name: 'Continue reading shelf', desc: 'Show a compact row of in-progress galleries above listing grids.' },
             ['enableReadHistory', 'Recently viewed log', 'Keep a local log of recently opened galleries accessible from the queue dock.'],
             ['enableSpoilerShield', 'Spoiler shield for queue sequels', 'Blur covers/titles of later series chapters in queue & shelf until earlier chapters are finished. Tap a shielded item to reveal it.'],
-            ['enableBreakReminder', 'Reading break reminder', 'At 75% of your daily goal, offer a one-tap "bookmark & exit" break reminder in the reader.']
+            ['enableBreakReminder', 'Reading break reminder', 'At 75% of your daily goal, offer a one-tap "bookmark & exit" break reminder in the reader.'],
+            ['enableLeftHandDock', 'Left-handed queue dock', 'Move the queue dock (and default gesture pad position) to the left side of the screen.']
         ]},
         { title: 'Search & Blacklist', key: 'filters', group: 'Queue, Search & Filters', icon: 'fa-filter', color: '#ef4444', sub: 'Saved search, quick-filter, page limits, blacklist', items: [
             ['enableSavedSearch', 'Saved searches', 'Keep favorite searches one click away under the search bar.'],
@@ -13231,7 +13567,7 @@
                 if (ic && ic.dataset.nfExtBound !== '1') {
                     try { nfInitReaderEnhancements(); } catch (err) { console.error('[NHentai Flow] observer step failed: nfInitReaderEnhancements', err); }
                 }
-                if (ic && settings.readerDoubleTapZoom && !settings.readerDoubleTapTheater && ic.dataset.nfZoomBound !== '1') {
+                if (ic && (settings.readerDoubleTapCenter === 'zoom' || (settings.readerDoubleTapZoom && !settings.readerDoubleTapTheater)) && ic.dataset.nfZoomBound !== '1') {
                     try { nfEnhanceExtrasDom(); } catch (err) { console.error('[NHentai Flow] observer step failed: nfEnhanceExtrasDom', err); }
                 }
                 const nfBtn = document.getElementById('nf-settings-btn');
@@ -13452,6 +13788,7 @@
         }
 
         step(initSearchFlow);
+        step(nfInitForYouSearchChips);
         step(observeNavGutter);
         step(observeGalleryCards);
         step(initReaderMode);
@@ -14705,6 +15042,23 @@
         const input = form?.querySelector('input[name="q"], input[type="search"], input[type="text"]');
         if (!form || !input || input.dataset.nfRecentBound === '1') return;
         input.dataset.nfRecentBound = '1';
+        let qPreview = form.parentElement?.querySelector('.nf-q-preview');
+        if (!qPreview) {
+            qPreview = document.createElement('div');
+            qPreview.className = 'nf-q-preview';
+            qPreview.style.cssText = 'font-size:11px;color:#888;padding:2px 4px;min-height:13px;';
+            form.insertAdjacentElement('afterend', qPreview);
+        }
+        const updQPreview = () => {
+            const suf = String(settings.defaultSearchSuffix || '').trim();
+            const cur = (input.value || '').trim();
+            if (!cur) { qPreview.textContent = ''; return; }
+            if (!suf) { qPreview.textContent = `→ ${cur}`; return; }
+            const missing = suf.split(/\s+/).filter(Boolean).filter(t => !cur.toLowerCase().includes(t.toLowerCase()));
+            qPreview.textContent = missing.length ? `→ ${cur} ${missing.join(' ')}` : `→ ${cur}`;
+        };
+        input.addEventListener('input', updQPreview);
+        updQPreview();
         form.addEventListener('submit', () => {
             const suf = String(settings.defaultSearchSuffix || '').trim();
             if (suf && input) {
@@ -14748,6 +15102,30 @@
                 const host = document.getElementById('nf-recent-searches');
                 if (host) host.remove();
             }, 180);
+        });
+    }
+
+    function nfInitForYouSearchChips() {
+        const form = document.querySelector(SEL.searchForm);
+        const input = form?.querySelector('input[name="q"], input[type="search"], input[type="text"]');
+        if (!form || !input) return;
+        const curQ = (input.value || '').trim() || (new URLSearchParams(window.location.search).get('q') || '').trim();
+        if (curQ) return;
+        let host = document.getElementById('nf-foryou-searches');
+        const top = [...nfGetTagAffinityMap().entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n]) => n);
+        if (!top.length) { host?.remove(); return; }
+        const sig = top.join('|');
+        if (!host) {
+            host = document.createElement('div');
+            host.id = 'nf-foryou-searches';
+            host.className = 'nf-recent-searches';
+            form.insertAdjacentElement('afterend', host);
+        }
+        if (host.dataset.sig === sig) return;
+        host.dataset.sig = sig;
+        host.innerHTML = `<span style="font-size:11px;color:#888;align-self:center;">Because you read:</span>` + top.map(n => `<button type="button" class="nf-recent-chip nf-foryou-chip" data-q="${escHtml(n)}">${escHtml(n)}</button>`).join('');
+        host.querySelectorAll('.nf-foryou-chip').forEach(btn => {
+            btn.onmousedown = (e) => { e.preventDefault(); setInputValue(input, btn.dataset.q); form.requestSubmit ? form.requestSubmit() : form.submit(); };
         });
     }
 
@@ -15303,6 +15681,40 @@
         }).catch(() => {});
     }
 
+    function nfInitTaxonomyWatchBtn() {
+        const m = window.location.pathname.match(/^\/(artist|tag|parody|group|character)\/([^/]+)\/?$/);
+        if (!m) return;
+        const type = m[1];
+        const slug = decodeURIComponent(m[2] || '').replace(/-/g, ' ').trim();
+        const h1 = document.querySelector('h1');
+        if (!h1 || h1.querySelector('.nf-tax-watch')) return;
+        let name = slug;
+        const h1Text = h1.textContent.trim();
+        if (h1Text && h1Text.length <= 60 && !/^(artists?|tags?|parodies|groups?|characters?)\b/i.test(h1Text)) name = h1Text;
+        if (!name) return;
+        const q = `${type}:"${name}"`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'nf-btn nf-btn-ghost nf-tax-watch';
+        btn.style.marginLeft = '8px';
+        const syncLbl = () => {
+            const list = nfExtReadJson(NF_EXT_KEYS.watchlist, []);
+            const watched = Array.isArray(list) && list.some(w => (w.q || w.query || '') === q);
+            btn.innerHTML = watched ? '<i class="fa fa-bell"></i> Watching' : '<i class="fa fa-bell-o"></i> Watch';
+        };
+        syncLbl();
+        btn.onclick = () => {
+            const list = nfExtReadJson(NF_EXT_KEYS.watchlist, []);
+            const arr = Array.isArray(list) ? list : [];
+            const idx = arr.findIndex(w => (w.q || w.query || '') === q);
+            if (idx > -1) { arr.splice(idx, 1); showToast(`Stopped watching ${name}`); }
+            else { arr.push({ q, lastTopId: '' }); showToast(`Watching ${name}`); }
+            nfExtWriteJson(NF_EXT_KEYS.watchlist, arr);
+            syncLbl();
+        };
+        h1.appendChild(btn);
+    }
+
     function nfInitSequelBanner() {
         if (!/^\/g\/\d+\/?$/.test(window.location.pathname)) return;
         const curId = window.location.pathname.match(/^\/g\/(\d+)/)?.[1];
@@ -15430,6 +15842,30 @@
 
         const ic = document.querySelector(SEL.imageContainer);
         if (ic) {
+            if (settings.readerLongStrip && !ic.dataset.nfStripSaveBound) {
+                ic.dataset.nfStripSaveBound = '1';
+                let lastStripSave = 0;
+                window.addEventListener('scroll', () => {
+                    if (!settings.readerLongStrip) return;
+                    const now = Date.now();
+                    if (now - lastStripSave < 300) return;
+                    lastStripSave = now;
+                    try { sessionStorage.setItem(`nf_strip_scroll_${gid}`, String(Math.round(window.scrollY))); } catch (_) {}
+                }, { passive: true });
+                try {
+                    const savedY = parseInt(sessionStorage.getItem(`nf_strip_scroll_${gid}`) || '0', 10) || 0;
+                    if (savedY > 120 && !ic.dataset.nfStripRestored) {
+                        ic.dataset.nfStripRestored = '1';
+                        let restoreTries = 0;
+                        const tryRestore = () => {
+                            try { window.scrollTo(0, savedY); } catch (_) {}
+                            restoreTries++;
+                            if (window.scrollY < savedY - 10 && restoreTries < 6) setTimeout(tryRestore, 700);
+                        };
+                        setTimeout(tryRestore, 900);
+                    }
+                } catch (_) {}
+            }
             ic.querySelectorAll('.nf-reader-zoomed').forEach(z => {
                 z.classList.remove('nf-reader-zoomed');
                 z.style.transformOrigin = '';
@@ -15437,6 +15873,28 @@
         }
         if (ic && ic.dataset.nfExtBound !== '1') {
             ic.dataset.nfExtBound = '1';
+
+            if (settings.enableTapZoneGhost) {
+                let ghostTimer = null;
+                const hideGhost = () => { document.getElementById('nf-tapzones')?.remove(); };
+                const showGhost = () => {
+                    hideGhost();
+                    const rtl = settings.readerTapDirection === 'rtl';
+                    const host = document.createElement('div');
+                    host.id = 'nf-tapzones';
+                    host.innerHTML = `<div class="nf-tz">${rtl ? 'Next' : 'Prev'}</div><div class="nf-tz nf-tz-c">Center</div><div class="nf-tz">${rtl ? 'Prev' : 'Next'}</div>`;
+                    document.body.appendChild(host);
+                };
+                ic.addEventListener('touchstart', (e) => {
+                    if (e.touches.length !== 1) return;
+                    const x = e.touches[0].clientX;
+                    const w = window.innerWidth || 1;
+                    const zone = (numSetting('readerTapZonePct') || 32) / 100;
+                    if (x < w * zone || x > w * (1 - zone)) ghostTimer = setTimeout(showGhost, numSetting('longPressMs') + 150);
+                }, { passive: true });
+                ic.addEventListener('touchend', () => { clearTimeout(ghostTimer); hideGhost(); }, { passive: true });
+                ic.addEventListener('touchcancel', hideGhost, { passive: true });
+            }
 
             // Brightness Edge-Swipe + Horizontal Page Swipe + Two-Finger Bookmark
             let tStartX = 0, tStartY = 0, isLeftEdge = false, baseBright = numSetting('readerBrightness');
@@ -16013,6 +16471,16 @@
     }
 
     // --- Automation Rules Engine (IFTTT) ---
+    const NF_AUTO_LOG_KEY = 'nhentai_flow_auto_log_v1';
+    function nfLogAutomationFire(r, event, sid) {
+        try {
+            const log = nfExtReadJson(NF_AUTO_LOG_KEY, []);
+            const arr = Array.isArray(log) ? log : [];
+            arr.unshift({ ts: Date.now(), event: String(event || ''), id: String(sid || ''), trigger: String(r?.trigger || ''), action: String(r?.action || ''), target: String(r?.target || '') });
+            nfExtWriteJson(NF_AUTO_LOG_KEY, arr.slice(0, 20));
+        } catch (_) {}
+    }
+
     function nfRunAutomationRules(event, ctx) {
         const rules = nfExtReadJson(NF_EXT_KEYS.autoRules, []);
         if (!Array.isArray(rules) || !rules.length) return;
@@ -16021,16 +16489,50 @@
         rules.forEach(r => {
             if (!r || !r.enabled) return;
             if (event === 'rate' && r.trigger === 'rate_gte' && Number(ctx.rating) >= Number(r.val || 4)) {
+                nfLogAutomationFire(r, event, sid);
+                if (r.action === 'move_folder' && r.target) setQueueFolder(sid, r.target);
+                else if (r.action === 'remove_queue' && isQueued(sid)) toggleQueueItem(sid);
+            }
+            if (event === 'rate' && r.trigger === 'rate_lte' && Number(ctx.rating) <= Number(r.val ?? 2)) {
+                nfLogAutomationFire(r, event, sid);
                 if (r.action === 'move_folder' && r.target) setQueueFolder(sid, r.target);
                 else if (r.action === 'remove_queue' && isQueued(sid)) toggleQueueItem(sid);
             }
             if (event === 'complete' && r.trigger === 'on_complete') {
+                nfLogAutomationFire(r, event, sid);
                 if (r.action === 'move_folder' && r.target) setQueueFolder(sid, r.target);
                 else if (r.action === 'remove_queue' && isQueued(sid)) toggleQueueItem(sid);
             }
+            if (event === 'watch_hit' && r.trigger === 'on_watch_hit') {
+                nfLogAutomationFire(r, event, sid);
+                if (r.action === 'queue_add' && !isQueued(sid)) toggleQueueItem(sid, ctx.title || `#${sid}`, ctx.coverUrl || '', `/g/${sid}/`);
+                else if (r.action === 'move_folder' && r.target) setQueueFolder(sid, r.target);
+            }
             if (event === 'queue_add' && r.trigger === 'pages_gt' && Number(ctx.pages) > Number(r.val || 80)) {
+                nfLogAutomationFire(r, event, sid);
                 if (r.action === 'move_folder' && r.target) setQueueFolder(sid, r.target);
             }
+        });
+    }
+
+    function nfRunStaleQueueAutomations() {
+        const rules = nfExtReadJson(NF_EXT_KEYS.autoRules, []).filter(r => r && r.enabled && r.trigger === 'queue_stale');
+        if (!rules.length) return;
+        try {
+            const todayKey = `nf_auto_stale_done_${new Date().getFullYear()}-${new Date().getMonth() + 1}-${new Date().getDate()}`;
+            if (sessionStorage.getItem(todayKey)) return;
+            sessionStorage.setItem(todayKey, '1');
+        } catch (_) {}
+        rules.forEach(r => {
+            const days = Math.max(1, parseInt(r.val, 10) || 30);
+            readingQueue.forEach(it => {
+                if (!it || !Number.isFinite(it.addedAt)) return;
+                if ((Date.now() - it.addedAt) <= days * 86400000) return;
+                if (getQueueItemStatus(it) !== 'unread') return;
+                nfLogAutomationFire(r, 'stale_check', it.id);
+                if (r.action === 'move_folder' && r.target) setQueueFolder(it.id, r.target);
+                else if (r.action === 'remove_queue') toggleQueueItem(it.id);
+            });
         });
     }
 
@@ -16045,6 +16547,8 @@
         const modal = document.createElement('div');
         modal.className = 'nf-modal-overlay active';
         const render = () => {
+            const autoLog = nfExtReadJson(NF_AUTO_LOG_KEY, []);
+            const autoLogHtml = Array.isArray(autoLog) && autoLog.length ? `<div style="background:#1a1a20;border-radius:8px;padding:8px 10px;"><div style="font-size:11px;font-weight:800;color:#bbb;text-transform:uppercase;margin-bottom:4px;">Last fired</div>${autoLog.slice(0, 5).map(e => `<div style="color:#999;font-size:11.5px;">${new Date(e.ts).toLocaleString()} — ${escHtml(e.trigger)} → ${escHtml(e.action)} (#${escHtml(e.id)})</div>`).join('')}</div>` : '';
             modal.innerHTML = `
                 <div class="nf-modal" role="dialog" aria-modal="true">
                     <div class="nf-modal-header"><h2><i class="fa fa-bolt"></i> Automation Rules</h2><button type="button" class="nf-modal-close"><i class="fa fa-times"></i></button></div>
@@ -16052,13 +16556,21 @@
                         ${rules.map((r, i) => `
                             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#202026;padding:8px;border-radius:8px;">
                                 <input type="checkbox" class="nf-ar-en" data-i="${i}" ${r.enabled ? 'checked' : ''}>
-                                <span style="font-size:12px;">${r.trigger === 'rate_gte' ? `If Rating ≥ ${r.val}★` : (r.trigger === 'on_complete' ? 'When finished (last page)' : `If Pages > ${r.val}`)}</span>
-                                <span style="font-size:12px;color:#aaa;">→ ${r.action === 'move_folder' ? `Folder "${escHtml(r.target)}"` : 'Remove from Queue'}</span>
+                                <span style="font-size:12px;">${r.trigger === 'rate_gte' ? `If Rating ≥ ${r.val}★` : r.trigger === 'rate_lte' ? `If Rating ≤ ${r.val ?? 2}★` : r.trigger === 'on_complete' ? 'When finished (last page)' : r.trigger === 'on_watch_hit' ? 'When watchlist finds new' : r.trigger === 'queue_stale' ? `If queued > ${r.val || 30}d & unread` : `If Pages > ${r.val}`}</span>
+                                <span style="font-size:12px;color:#aaa;">→ ${r.action === 'move_folder' ? `Folder "${escHtml(r.target)}"` : r.action === 'queue_add' ? 'Add to Queue' : 'Remove from Queue'}</span>
                                 <button type="button" class="nf-btn nf-btn-ghost nf-ar-del" data-i="${i}" style="margin-left:auto;">✕</button>
                             </div>
                         `).join('')}
                         <button type="button" class="nf-btn nf-btn-primary nf-ar-add">+ Add Rule (Rating ≥ 4★ → Top Picks)</button>
                         <button type="button" class="nf-btn nf-btn-ghost nf-ar-add-complete">+ Add Rule (On Finish → Finished)</button>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                            <span style="font-size:11px;color:#888;">Templates:</span>
+                            <button type="button" class="nf-btn nf-btn-ghost nf-ar-tpl-rate">5★ → Top Picks</button>
+                            <button type="button" class="nf-btn nf-btn-ghost nf-ar-tpl-low">≤2★ → Remove</button>
+                            <button type="button" class="nf-btn nf-btn-ghost nf-ar-tpl-watch">New watch hit → Queue</button>
+                            <button type="button" class="nf-btn nf-btn-ghost nf-ar-tpl-stale">Stale 30d → Read Later</button>
+                        </div>
+                        ${autoLogHtml}
                     </div>
                 </div>
             `;
@@ -16086,6 +16598,14 @@
                     render();
                 };
             }
+            const tplBind = (cls, rule) => {
+                const b = modal.querySelector(cls);
+                if (b) b.onclick = () => { rules.push({ ...rule }); nfExtWriteJson(NF_EXT_KEYS.autoRules, rules); render(); showToast('Rule added'); };
+            };
+            tplBind('.nf-ar-tpl-rate', { enabled: true, trigger: 'rate_gte', val: 5, action: 'move_folder', target: 'Top Picks' });
+            tplBind('.nf-ar-tpl-low', { enabled: true, trigger: 'rate_lte', val: 2, action: 'remove_queue', target: '' });
+            tplBind('.nf-ar-tpl-watch', { enabled: true, trigger: 'on_watch_hit', val: 0, action: 'queue_add', target: '' });
+            tplBind('.nf-ar-tpl-stale', { enabled: true, trigger: 'queue_stale', val: 30, action: 'move_folder', target: 'Read Later' });
         };
         modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
         render();
@@ -16106,12 +16626,51 @@
                         <label style="font-size:12px;">Pages to crawl (1–10): <input type="number" class="nf-ds-pages" min="1" max="10" value="3" style="width:60px;"></label>
                         <button type="button" class="nf-btn nf-btn-primary nf-ds-run">Crawl &amp; Filter</button>
                     </div>
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                        <input type="text" class="nf-setting-input nf-ds-preset-name" placeholder="Preset name..." style="flex:1;min-width:110px;">
+                        <button type="button" class="nf-btn nf-btn-ghost nf-ds-preset-save">Save preset</button>
+                    </div>
+                    <div class="nf-ds-presets" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
                     <div class="nf-ds-res" style="display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow-y:auto;"></div>
                 </div>
             </div>
         `;
         modal.querySelector('.nf-modal-close').onclick = () => modal.remove();
         modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+        const nfDsPresetsKey = 'nhentai_flow_ds_presets_v1';
+        const renderDsPresets = () => {
+            const host = modal.querySelector('.nf-ds-presets');
+            if (!host) return;
+            const presets = nfExtReadJson(nfDsPresetsKey, []);
+            const arr = Array.isArray(presets) ? presets : [];
+            host.innerHTML = arr.map((p, i) => `<button type="button" class="nf-btn nf-btn-ghost nf-ds-preset-chip" data-i="${i}" title="${escHtml(p.q || '')}">${escHtml(p.name || 'Preset')}</button>`).join('');
+            host.querySelectorAll('.nf-ds-preset-chip').forEach(btn => {
+                btn.onclick = () => {
+                    const p = arr[parseInt(btn.dataset.i, 10)];
+                    if (!p) return;
+                    const qEl = modal.querySelector('.nf-ds-q'); if (qEl) qEl.value = p.q || '';
+                    const bEl = modal.querySelector('.nf-ds-bool'); if (bEl) bEl.value = p.bool || '';
+                    const pgEl = modal.querySelector('.nf-ds-pages'); if (pgEl) pgEl.value = String(p.pages || 3);
+                    showToast(`Preset applied: ${p.name}`);
+                };
+            });
+        };
+        renderDsPresets();
+        const dsPresetSave = modal.querySelector('.nf-ds-preset-save');
+        if (dsPresetSave) {
+            dsPresetSave.onclick = () => {
+                const nameEl = modal.querySelector('.nf-ds-preset-name');
+                const name = (nameEl?.value || '').trim();
+                if (!name) { showToast('Name your preset first'); return; }
+                const existing = nfExtReadJson(nfDsPresetsKey, []);
+                const list2 = Array.isArray(existing) ? existing : [];
+                list2.push({ name, q: modal.querySelector('.nf-ds-q')?.value.trim() || '', bool: modal.querySelector('.nf-ds-bool')?.value.trim() || '', pages: Math.max(1, Math.min(10, parseInt(modal.querySelector('.nf-ds-pages')?.value, 10) || 3)) });
+                nfExtWriteJson(nfDsPresetsKey, list2.slice(-12));
+                if (nameEl) nameEl.value = '';
+                renderDsPresets();
+                showToast(`Saved preset: ${name}`);
+            };
+        }
         modal.querySelector('.nf-ds-run').onclick = async () => {
             const q = modal.querySelector('.nf-ds-q').value.trim();
             const boolRaw = modal.querySelector('.nf-ds-bool').value.trim().toLowerCase();
@@ -16191,6 +16750,7 @@
             let wlDirty = false;
             for (const item of list.slice(0, 2)) {
                 try {
+                    if (item.muted) continue;
                     const wq = item.q || item.query || '';
                     if (!wq) continue;
                     const base = String(item.lastTopId || item.latestId || '');
@@ -16198,7 +16758,10 @@
                     const top = listFromApi(res)[0];
                     const topId = top ? String(top.id || '') : '';
                     if (topId && (!base || base === '0')) { item.q = wq; item.query = wq; item.lastTopId = topId; item.latestId = topId; wlDirty = true; }
-                    else if (topId && topId !== base) { anyNew = true; item.q = wq; item.query = wq; item.lastTopId = topId; item.latestId = topId; wlDirty = true; }
+                    else if (topId && topId !== base) {
+                        anyNew = true; item.q = wq; item.query = wq; item.lastTopId = topId; item.latestId = topId; wlDirty = true;
+                        try { const ng = normalizeApiGallery(top); nfRunAutomationRules('watch_hit', { id: topId, title: ng.title, coverUrl: ng.coverUrl }); } catch (_) {}
+                    }
                 } catch (_) {}
             }
             if (wlDirty) nfExtWriteJson(NF_EXT_KEYS.watchlist, list);
@@ -16227,7 +16790,7 @@
                             <button type="button" class="nf-btn nf-btn-ghost nf-wl-digest"><i class="fa fa-newspaper"></i> Digest: Check All</button>
                         </div>
                         <div class="nf-wl-items" style="display:flex;flex-direction:column;gap:6px;">
-                            ${list.map((w, i) => `<div style="display:flex;justify-content:space-between;align-items:center;background:#202026;padding:7px 10px;border-radius:8px;"><a href="/search/?q=${encodeURIComponent(w.q || w.query || '')}" style="color:#eee;font-size:12.5px;">${escHtml(w.q || w.query || '')}</a><button type="button" class="nf-btn nf-btn-ghost nf-wl-del" data-i="${i}">✕</button></div>`).join('') || '<div style="color:#888;font-size:12px;">No followed queries yet.</div>'}
+                            ${list.map((w, i) => `<div style="display:flex;justify-content:space-between;align-items:center;background:#202026;padding:7px 10px;border-radius:8px;"><a href="/search/?q=${encodeURIComponent(w.q || w.query || '')}" style="color:#eee;font-size:12.5px;">${escHtml(w.q || w.query || '')}</a><span style="display:flex;gap:4px;flex:0 0 auto;"><button type="button" class="nf-btn nf-btn-ghost nf-wl-mute" data-i="${i}" title="${w.muted ? 'Unmute watch' : 'Mute watch'}"><i class="fa ${w.muted ? 'fa-eye-slash' : 'fa-eye'}"></i></button><button type="button" class="nf-btn nf-btn-ghost nf-wl-del" data-i="${i}">✕</button></span></div>`).join('') || '<div style="color:#888;font-size:12px;">No followed queries yet.</div>'}
                         </div>
                         <div class="nf-wl-feed" style="display:flex;flex-direction:column;gap:5px;"></div>
                     </div>
@@ -16244,12 +16807,24 @@
             modal.querySelectorAll('.nf-wl-del').forEach(b => {
                 b.onclick = () => { list.splice(Number(b.dataset.i), 1); nfExtWriteJson(NF_EXT_KEYS.watchlist, list); render(); };
             });
+            modal.querySelectorAll('.nf-wl-mute').forEach(b => {
+                b.onclick = () => {
+                    const i = Number(b.dataset.i);
+                    if (list[i]) {
+                        list[i].muted = !list[i].muted;
+                        nfExtWriteJson(NF_EXT_KEYS.watchlist, list);
+                        showToast(list[i].muted ? 'Watch muted' : 'Watch unmuted');
+                        render();
+                    }
+                };
+            });
             modal.querySelector('.nf-wl-check').onclick = async () => {
                 const feed = modal.querySelector('.nf-wl-feed');
                 feed.innerHTML = '<div style="color:#aaa;font-size:12px;">Checking watchlist...</div>';
                 const hits = [];
                 for (const w of list) {
                     try {
+                        if (w.muted) continue;
                         const wq = w.q || w.query || '';
                         if (!wq) continue;
                         const data = await apiJson(`/api/v2/search?query=${encodeURIComponent(wq)}&page=1`);
@@ -16267,6 +16842,7 @@
                 const topByQuery = [];
                 for (const w of list) {
                     try {
+                        if (w.muted) continue;
                         const wq = w.q || w.query || '';
                         if (!wq) continue;
                         const data = await apiJson(`/api/v2/search?query=${encodeURIComponent(wq)}&page=1`);
@@ -16282,6 +16858,7 @@
                         ${h.coverUrl ? `<img src="${escHtml(safeUrl(h.coverUrl))}" alt="" loading="lazy" style="width:38px;height:52px;object-fit:cover;border-radius:4px;flex:0 0 auto;">` : ''}
                         <a href="/g/${h.id}/" style="color:#eee;font-size:12px;text-decoration:none;flex:1;min-width:0;"><strong>${escHtml(h.q)}:</strong> ${escHtml(h.title)}</a>
                         <button type="button" class="nf-btn nf-btn-ghost nf-wl-peek" data-i="${i}" title="Quick peek" aria-label="Quick peek"><i class="fa fa-eye"></i></button>
+                        <button type="button" class="nf-btn nf-btn-ghost nf-wl-q" data-i="${i}" title="Queue this gallery" aria-label="Queue gallery"><i class="fa fa-clock"></i></button>
                     </div>`).join('')
                     || '<div style="color:#888;font-size:12px;">No updates found.</div>';
                 feed.querySelectorAll('.nf-wl-peek').forEach(btn => {
@@ -16290,6 +16867,17 @@
                         e.stopPropagation();
                         const h = hits[parseInt(btn.dataset.i, 10)];
                         if (h) nfOpenPeekForInfo({ gid: h.id, title: h.title, href: `/g/${h.id}/`, coverUrl: h.coverUrl });
+                    };
+                });
+                feed.querySelectorAll('.nf-wl-q').forEach(btn => {
+                    btn.onclick = (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const h = hits[parseInt(btn.dataset.i, 10)];
+                        if (!h) return;
+                        if (isQueued(h.id)) { showToast(`#${h.id} already in queue`); return; }
+                        toggleQueueItem(h.id, h.title, h.coverUrl, `/g/${h.id}/`);
+                        showToast(`Queued #${h.id}`);
                     };
                 });
                 const seenBtn = feed.querySelector('.nf-wl-seen');
@@ -16573,6 +17161,10 @@
             pad.style.top = `${savedPos.top}px`;
             pad.style.right = 'auto';
             pad.style.bottom = 'auto';
+        } else if (settings.enableLeftHandDock) {
+            pad.style.left = '12px';
+            pad.style.bottom = '110px';
+            pad.style.right = 'auto';
         }
         let sx = 0, sy = 0, dragMode = false, dragTimer = null;
         pad.addEventListener('touchstart', (e) => {
@@ -16727,6 +17319,7 @@
                         <a href="${escHtml(href)}" class="nf-btn nf-btn-primary">Open</a>
                         <button type="button" class="nf-btn nf-btn-ghost nf-pk-q">${queued ? 'In Queue' : '+ Queue'}</button>
                         <button type="button" class="nf-btn nf-btn-ghost nf-pk-copy"># Copy ID</button>
+                        <button type="button" class="nf-btn nf-btn-ghost nf-pk-rand"><i class="fa fa-dice"></i> Random page</button>
                     </div>
                 </div>
             </div>
@@ -16741,6 +17334,15 @@
             closePeek();
         };
         m.querySelector('.nf-pk-copy').onclick = () => { copyToClipboard(gid); showToast(`Copied #${gid}`); };
+        m.querySelector('.nf-pk-rand').onclick = async () => {
+            let total = getCachedPageCount(gid) || 0;
+            if (!total) {
+                try { const meta = await getMeta(gid); total = meta?.total || 0; } catch (_) {}
+            }
+            if (!total) { showToast('Page count unknown yet'); return; }
+            const rp = 1 + Math.floor(Math.random() * total);
+            window.location.assign(`/g/${gid}/${rp}/`);
+        };
         document.body.appendChild(m);
     }
 
@@ -16907,7 +17509,7 @@
         if (isReader) {
             nfSyncNightSchedule();
             const ic = document.querySelector(SEL.imageContainer);
-            if (ic && settings.readerDoubleTapZoom && !settings.readerDoubleTapTheater && ic.dataset.nfZoomBound !== '1') {
+            if (ic && (settings.readerDoubleTapCenter === 'zoom' || (settings.readerDoubleTapZoom && !settings.readerDoubleTapTheater)) && ic.dataset.nfZoomBound !== '1') {
                 ic.dataset.nfZoomBound = '1';
                 let lastZTap = 0;
                 ic.addEventListener('touchend', (e) => {
@@ -17005,6 +17607,8 @@
                 nfInitArtistWorksStrip,
                 nfInjectGalleryExportButtons,
                 nfCheckWatchlistUpdatesIdle,
+                nfInitTaxonomyWatchBtn,
+                nfRunStaleQueueAutomations,
                 nfEnhanceExtrasDom
             ].forEach(fn => {
                 try { fn(); } catch (err) { console.error('[NHentai Flow] idle scan step failed:', fn.name, err); }
@@ -17064,6 +17668,16 @@
         }, delay));
     }
 
+    function nfApplyLeanMode(reason) {
+        settings.readerWebglSharpen = false;
+        settings.readerAutoCrop = false;
+        settings.readerAmbientTint = false;
+        settings.readerPreloadCount = 1;
+        settings.autoPageCount = false;
+        window.__nfSaveDataLean = { at: Date.now(), saveData: true, reason: String(reason || 'Save-Data') };
+        setTimeout(() => showToast(reason === 'Low battery' ? 'Low battery: lean reader mode for this session' : 'Save-Data detected: lean reader mode for this session'), 1200);
+    }
+
     const startScript = () => {
         try { checkPage(); } catch (err) { console.error('[NHentai Flow] checkPage failed:', err); }
         if (isReader) {
@@ -17087,13 +17701,9 @@
         }
         try {
             if (settings.enableSaveDataLean && navigator.connection?.saveData) {
-                settings.readerWebglSharpen = false;
-                settings.readerAutoCrop = false;
-                settings.readerAmbientTint = false;
-                settings.readerPreloadCount = 1;
-                settings.autoPageCount = false;
-                window.__nfSaveDataLean = { at: Date.now(), saveData: true };
-                setTimeout(() => showToast('Save-Data detected: lean reader mode for this session'), 1200);
+                nfApplyLeanMode('Save-Data');
+            } else if (settings.enableSaveDataLean && navigator.getBattery) {
+                navigator.getBattery().then(b => { if (b && b.level < 0.2) nfApplyLeanMode('Low battery'); }).catch(() => {});
             }
         } catch (_) {}
         try { applySettings(); } catch (err) { console.error('[NHentai Flow] applySettings failed:', err); }
