@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.7.0 Mobile
+// @version      4.7.1 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -18247,12 +18247,12 @@
                     const strip = document.createElement('div');
                     strip.id = 'nf-parody-strip';
                     strip.className = 'nf-artist-strip';
-                    strip.innerHTML = `<div style="font-size:12px;font-weight:800;margin-bottom:6px;">More in "${escHtml(pName)}"</div><div class="nf-artist-row"><span style="font-size:11px;color:#888;">Loading...</span></div>`;
+                    strip.innerHTML = `<div style="font-size:12px;font-weight:800;margin-bottom:6px;">More in "${escHtml(pName)}"</div><div class="nf-artist-strip-row"><span style="font-size:11px;color:#888;">Loading...</span></div>`;
                     anchor.insertAdjacentElement('afterend', strip);
                     apiJson(`/api/v2/search?query=${encodeURIComponent(`"${pName}"`)}&page=1`).then(d => {
                         const curId = window.location.pathname.match(/^\/g\/(\d+)/)?.[1] || '';
                         const list = (d?.result || []).filter(g => String(g.id) !== curId).slice(0, 10);
-                        const row = strip.querySelector('.nf-artist-row');
+                        const row = strip.querySelector('.nf-artist-strip-row');
                         if (!row) return;
                         if (!list.length) { strip.remove(); return; }
                         row.innerHTML = list.map(g => {
