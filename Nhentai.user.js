@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.7.5 Mobile
+// @version      4.7.6 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -2865,7 +2865,7 @@
         .nf-cs-info { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 7px; min-width: 0; }
         .nf-cs-name { font-size: 11px; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
         .nf-cs-progress { font-size: 10px; color: #9a9a9a; font-variant-numeric: tabular-nums; }
-        .nf-cs-bar { display: block; height: 3px; background: #2c2c2c; }
+        .nf-cs-bar { display: block; height: 3px; background: #2c2c2c; margin-top: auto; }
         .nf-cs-bar > span { display: block; height: 100%; background: var(--nf-accent, #ed2553); }
         @media (max-width: 600px) {
             .nf-continue-shelf { padding: 0 8px; margin: 8px auto 4px; }
