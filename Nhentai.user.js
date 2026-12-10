@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.7.2 Mobile
+// @version      4.7.3 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -3546,8 +3546,9 @@
             form.search .btn.btn-square {
                 display: inline-block; vertical-align: top;
                 width: var(--nf-touch); height: var(--nf-touch);
-                margin: var(--nf-nav-control-y, 3px) calc(-1 * var(--nf-touch)) 0 0; line-height: var(--nf-touch);
+                margin: 0 calc(-1 * var(--nf-touch)) 0 0; line-height: var(--nf-touch);
             }
+            form.search .search-submit { width: var(--nf-touch) !important; height: var(--nf-touch) !important; margin: 0 calc(-1 * var(--nf-touch)) 0 0 !important; vertical-align: top; }
             form.search .ac-clear {
                 right: calc(var(--nf-touch) + 8px);
                 top: var(--nf-nav-control-y, 3px);
@@ -9653,7 +9654,7 @@
         const link = document.createElement('a');
         link.href = '/search/?q=pages%3A%3E0&sort=popular-today';
         link.className = 'btn btn-secondary btn-view-all-popular';
-        link.style.cssText = 'display:flex;width:100%;margin-top:5px;justify-content:center;align-items:center;gap:6px;text-decoration:none;';
+        link.style.cssText = 'display:flex;width:100%;margin-top:8px;justify-content:center;align-items:center;gap:6px;min-height:44px;padding:10px 12px;background:#26262f;border:1px solid #3a3a46;border-radius:10px;color:#eee;font-size:14px;font-weight:600;text-decoration:none;box-sizing:border-box;';
         link.innerHTML = "<i class=\"fa fa-compass\"></i> Explore Today's Trending";
         popularContainer.appendChild(link);
 
@@ -9661,7 +9662,7 @@
             const randBtn = document.createElement('button');
             randBtn.type = 'button';
             randBtn.className = 'btn btn-secondary nf-index-random-btn';
-            randBtn.style.cssText = 'display:flex;width:100%;margin-top:6px;justify-content:center;align-items:center;gap:6px;';
+            randBtn.style.cssText = 'display:flex;width:100%;margin-top:8px;justify-content:center;align-items:center;gap:6px;min-height:44px;padding:10px 12px;background:#26262f;border:1px solid #3a3a46;border-radius:10px;color:#eee;font-size:14px;font-weight:600;box-sizing:border-box;cursor:pointer;';
             randBtn.innerHTML = '<i class="fa fa-random"></i> Random Gallery';
             randBtn.onclick = async () => {
                 if (randBtn.dataset.busy) return;
