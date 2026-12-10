@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.8.5 Mobile
+// @version      4.8.6 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -4400,7 +4400,7 @@
                     <div style="color:#aaa;font-size:12px;">${readingQueue.length} queued galler${readingQueue.length === 1 ? 'y' : 'ies'}${readingQueue.length > 100 ? ' — <strong style="color:#ffd166;">over 100: consider pruning finished items</strong>' : ''}. Local checks only; nothing is fetched from the network.</div>
                     ${section('fa-check-circle', 'Finished but still queued', finished.length, list(finished, it => `#${escHtml(it.id)} ${escHtml(String(it.title || '').slice(0, 42))}`))}
                     ${section('fa-copy', 'Exact series/chapter duplicates', dupIds.length, list(dupIds, id => `#${escHtml(id)}`) + dupGroupList.map((g, gi) => `<div style="color:#999;font-size:11.5px;margin-top:3px;">${g.map(x => `#${escHtml(x.id)}`).join(' ≈ ')} ${g.map(x => `<button type="button" class="nf-btn nf-btn-ghost nf-qdoc-keep" data-keep-id="${escHtml(x.id)}" data-group="${gi}">Keep #${escHtml(x.id)}</button>`).join(' ')}</div>`).join(''))}
-                    ${section('fa-clock', 'Snoozed (hidden until due)', snoozedItems.length, list(snoozedItems, it => `#${escHtml(it.id)} until ${new Date(nfGetSnoozes()[String(it.id)]).toLocaleDateString()}`))}
+                    ${section('fa-clock', 'Snoozed (hidden until due)', snoozedItems.length, list(snoozedItems, it => `#${escHtml(it.id)} until ${new Date(nfGetSnoozes()[String(it.id)]).toLocaleDateString()} <button type="button" class="nf-btn nf-btn-ghost nf-qdoc-wake" data-wake-id="${escHtml(it.id)}">Wake now</button>`))}
                     ${section('fa-hourglass-half', 'Folder time forecasts', folderForecast.length, folderForecast.length ? `<div style="color:#999;font-size:11.5px;margin-top:2px;">${folderForecast.map(escHtml).join('<br>')}</div>` : '')}
                     ${section('fa-random', 'Similar-title pairs (translation/re-upload suspects)', similarPairs, similarExamples.length ? `<div style="color:#999;font-size:11.5px;margin-top:2px;">${similarExamples.map(escHtml).join('<br>')}</div>` : '')}
                     ${section('fa-image', 'Missing cover', missingCover.length, list(missingCover, it => `#${escHtml(it.id)}`))}
@@ -4424,6 +4424,17 @@
         modal.querySelector('.nf-modal-close').onclick = close;
         modal.onclick = (e) => { if (e.target === modal) close(); };
         modal.querySelector('.nf-qdoc-finished').onclick = () => { close(); removeCompletedFromQueue(); };
+        modal.querySelectorAll('.nf-qdoc-wake').forEach(wb => {
+            wb.onclick = () => {
+                const m = nfGetSnoozes();
+                delete m[String(wb.dataset.wakeId)];
+                try { localStorage.setItem(QUEUE_SNOOZE_KEY, JSON.stringify(m)); } catch (_) {}
+                showToast(`Snooze cleared #${wb.dataset.wakeId}`);
+                close();
+                if (isQueueView()) renderQueuePage();
+                else if (typeof renderQueuePanel === 'function') renderQueuePanel();
+            };
+        });
         const archiveBtn = modal.querySelector('.nf-qdoc-archive');
         if (archiveBtn) {
             archiveBtn.onclick = () => {
