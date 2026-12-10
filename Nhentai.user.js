@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.9.0 Mobile
+// @version      4.9.1 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -2929,8 +2929,14 @@
             vertical-align: top;
             background: #26262f; border: 1px solid #3a3a46; border-radius: 10px; overflow: hidden;
         }
-        #nf-queue-root .gallery a.cover { margin-bottom: 52px; }
-        #nf-queue-root .gallery .caption { border-top: 1px solid #3a3a46; }
+        #nf-queue-root .gallery .caption {
+            position: static; border-top: 1px solid #3a3a46; background: #26262f;
+            padding: 6px 10px 8px; font-size: 12px; line-height: 1.35;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            max-height: 32px; cursor: pointer;
+        }
+        #nf-queue-root .gallery .caption.is-expanded { white-space: normal; max-height: none; }
+        #nf-queue-root .nf-resume-badge { position: static; display: inline-flex; margin: 0 0 8px 10px; }
         #nf-queue-root .nf-series-card-pill { display: none; }
         .nf-q-card-note {
             position: static; flex: none; height: 38px; padding: 0 8px;
@@ -6135,9 +6141,9 @@
                              loading="lazy"
                              style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;" />
                         ${shieldedIds.has(String(item.id)) ? '<span class="nf-spoiler-badge">Spoiler</span>' : ''}
-                        <div class="caption">${escHtml(item.title)}${(getGalleryRating(item.id) > 0 || getGalleryNote(item.id)) ? `<div class="nf-q-meta-line">${getGalleryRating(item.id) > 0 ? '★'.repeat(getGalleryRating(item.id)) + ' ' : ''}${escHtml(getGalleryNote(item.id).replace(/\s+/g, ' ').slice(0, 60))}</div>` : ''}</div>
                     </a>
                     <div class="nf-q-card-actions">${pinBtn}${moveControls}<button type="button" class="nf-q-card-peek-btn" data-cardpeek-gid="${escHtml(item.id)}" title="Quick peek" aria-label="Quick peek #${escHtml(item.id)}"><i class="fa fa-eye"></i></button><button type="button" class="nf-q-card-peek-btn nf-q-card-snooze-btn" data-cardsnooze-gid="${escHtml(item.id)}" title="Snooze item" aria-label="Snooze #${escHtml(item.id)}"><i class="fa fa-clock"></i></button>${noteBadge}${!queuePageReorderMode && !isFirstOverall ? `<button type="button" class="nf-q-card-top-btn" data-top-gid="${escHtml(item.id)}" title="Move to top of queue"><i class="fa fa-arrow-up"></i> Top</button>` : ''}</div>
+                    <div class="caption nf-q-card-title" title="${escHtml(item.title)}">${escHtml(item.title)}${(getGalleryRating(item.id) > 0 || getGalleryNote(item.id)) ? `<div class="nf-q-meta-line">${getGalleryRating(item.id) > 0 ? '★'.repeat(getGalleryRating(item.id)) + ' ' : ''}${escHtml(getGalleryNote(item.id).replace(/\s+/g, ' ').slice(0, 60))}</div>` : ''}</div>
                 `;
 
                 fragment.appendChild(galleryDiv);
@@ -6145,6 +6151,9 @@
             grid.appendChild(fragment);
         }
 
+        grid.querySelectorAll('.caption').forEach(capEl => {
+            capEl.addEventListener('click', () => capEl.classList.toggle('is-expanded'));
+        });
         content.appendChild(grid);
 
         if (totalItems > ITEMS_PER_PAGE) {
