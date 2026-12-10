@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.5.9 Mobile
+// @version      4.6.0 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
-// @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
-// @supportURL   https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy/feedback
+// @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
+// @supportURL   https://greasyfork.org/en/scripts/608908-nhentai-flow/feedback
 // @downloadURL  https://raw.githubusercontent.com/ortabinkilng/nh-flow-mobile/main/Nhentai.user.js
 // @updateURL    https://raw.githubusercontent.com/ortabinkilng/nh-flow-mobile/main/Nhentai.user.js
 // @match        *://nhentai.net/*
@@ -15163,11 +15163,21 @@
     function nfCleanTitleText(raw) {
         const str = String(raw || '').trim();
         if (!str) return '';
-        const cleaned = str
-            .replace(/^(?:\s*(?:\[[^\]]*\]|\([^)]*\))\s*)+/, '')
-            .replace(/(?:\s*(?:\[[^\]]*\]|\([^)]*\))\s*)+$/, '')
-            .replace(/\s{2,}/g, ' ')
-            .trim();
+        const stripSet = new Set(['english', 'japanese', 'chinese', 'korean', 'spanish', 'french', 'german', 'russian', 'italian', 'portuguese', 'digital', 'color', 'colour', 'colored', 'coloured', 'b/w', 'bw', 'mono', 'uncensored', 'censored', 'decensored', 'ai translated', 'ai translation', 'mtl', 'raw', 'full color', 'full colour']);
+        const isStrippable = (content) => {
+            const c = String(content || '').trim().toLowerCase();
+            if (!c) return false;
+            return stripSet.has(c) || /^c\d{2,3}$/i.test(c) || /^(comic|comiket|event)\b/i.test(c) || c.includes('ai translation') || c.includes('ai translated');
+        };
+        let cleaned = str.replace(/^(?:\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^}]*\})\s*)+/, '').trim();
+        let trail;
+        while ((trail = cleaned.match(/\s*(?:\[([^\]]*)\]|\{([^}]*)\}|\(([^)]*)\))\s*$/))) {
+            const content = trail[1] ?? trail[2] ?? trail[3] ?? '';
+            if (!isStrippable(content)) break;
+            cleaned = cleaned.slice(0, trail.index).trim();
+            if (!cleaned) break;
+        }
+        cleaned = cleaned.replace(/\s{2,}/g, ' ').trim();
         return cleaned || str;
     }
 
@@ -15424,6 +15434,26 @@
     }
 
     // --- Sequel / Anthology Detector on Gallery Page ---
+    function nfSeriesKey(title) {
+        const raw = String(title || '').trim();
+        if (!raw) return '';
+        const base = nfNormalizeSeriesTitle(raw);
+        if (!base) return '';
+        let artist = '';
+        const lead = raw.match(/^\s*(?:\[([^\]]*)\]|\{([^}]*)\}|\(([^)]*)\))\s*/);
+        if (lead) {
+            const inside = (lead[1] ?? lead[2] ?? lead[3] ?? '').trim().toLowerCase();
+            if (inside && !/^(english|japanese|chinese|korean|digital|color|colour|uncensored|censored)$/i.test(inside)) artist = inside;
+        }
+        let parody = '';
+        const parenGroups = [...raw.matchAll(/\(([^)]*)\)/g)];
+        if (parenGroups.length) {
+            const last = parenGroups[parenGroups.length - 1][1].trim().toLowerCase();
+            if (last && !/^c\d{2,3}$/i.test(last) && !/^(comic|comiket)/i.test(last) && last !== 'ai translation' && last !== 'ai translated') parody = last;
+        }
+        return `${artist}|${base}|${parody}`;
+    }
+
     function nfNormalizeSeriesTitle(s) {
         return String(s || '').toLowerCase()
             .replace(/\[[^\]]+\]|\([^)]+\)|\{[^}]+\}/g, ' ')
@@ -17495,10 +17525,16 @@
 
         // #22 Series Pill & #20 Card Quick Peek on grid cards
         if (!isReader && !isQueueView()) {
-            const knownSeries = new Set();
+            const knownSeries = new Map();
             if (settings.showCardSeriesPill) {
-                readingQueue.forEach(it => { const ns = nfNormalizeSeriesTitle(it.title); if (ns) knownSeries.add(`${ns}|${it.id}`); });
-                readHistoryList.slice(0, 120).forEach(it => { const ns = nfNormalizeSeriesTitle(it.title); if (ns) knownSeries.add(`${ns}|${it.id}`); });
+                const addKnown = (it) => {
+                    const k = nfSeriesKey(it?.title);
+                    if (!k) return;
+                    if (!knownSeries.has(k)) knownSeries.set(k, new Set());
+                    knownSeries.get(k).add(String(it.id));
+                };
+                readingQueue.forEach(addKnown);
+                readHistoryList.slice(0, 120).forEach(addKnown);
             }
             document.querySelectorAll('.gallery[data-gid]').forEach(card => {
                 const gid = card.dataset.gid;
@@ -17511,15 +17547,23 @@
                     pb.onclick = (e) => { e.preventDefault(); e.stopPropagation(); nfOpenCardPeekModal(card); };
                     card.appendChild(pb);
                 }
-                if (settings.showCardSeriesPill && !card.querySelector('.nf-series-card-pill')) {
-                    const cap = card.querySelector('.caption')?.textContent || '';
-                    const ns = nfNormalizeSeriesTitle(cap);
-                    if (ns && [...knownSeries].some(entry => entry.startsWith(`${ns}|`) && !entry.endsWith(`|${gid}`))) {
+                const existingSeriesPill = card.querySelector('.nf-series-card-pill');
+                if (settings.showCardSeriesPill) {
+                    const capEl = card.querySelector('.caption');
+                    const cap = capEl?.dataset.nfOrigCap || capEl?.textContent || '';
+                    const key = nfSeriesKey(cap);
+                    const ids = key ? knownSeries.get(key) : null;
+                    const matched = !!(ids && [...ids].some(id => id !== String(gid)));
+                    if (matched && !existingSeriesPill) {
                         const sp = document.createElement('span');
                         sp.className = 'nf-series-card-pill';
                         sp.textContent = 'Series';
                         card.appendChild(sp);
+                    } else if (!matched && existingSeriesPill) {
+                        existingSeriesPill.remove();
                     }
+                } else if (existingSeriesPill) {
+                    existingSeriesPill.remove();
                 }
             });
         }
