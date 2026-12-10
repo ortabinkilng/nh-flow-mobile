@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.7.1 Mobile
+// @version      4.7.2 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -2557,8 +2557,9 @@
         }
 
         /* --- SAVED SEARCHES STYLES --- */
-        .search-saved-trigger { position: absolute; left: -5px; top: 0; height: 97%; width: 34px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #888; z-index: 5; }
-        .search-saved-trigger:hover, .search-saved-trigger.is-active { color: #999; }
+        .search-saved-trigger { position: absolute; left: -5px; top: 0; height: 97%; width: 34px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #cfcfda; background: #2c2c36; border: 1px solid #3a3a46; border-right: none; border-radius: 8px 0 0 8px; font-size: 15px; z-index: 5; }
+        .search-saved-trigger:hover { color: #fff; }
+        .search-saved-trigger.is-active { color: var(--nf-accent, #ed2553); }
         .saved-search-extension { position: relative; width: 100%; background: #1f1f1f; box-sizing: border-box; z-index: 5; display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.22s ease-out; contain: layout paint; }
         .saved-search-extension.is-visible { grid-template-rows: 1fr; }
         .sse-inner { min-height: 0; overflow: hidden; padding: 0 20px; opacity: 0; transform: translateY(-5%); transition: opacity 0.25s, transform 0.25s cubic-bezier(0.4, 0, 0.2, 1); }
@@ -3475,16 +3476,18 @@
         .btn-reader-strip.is-active { background: #5b26ed !important; color: #fff !important; }
         .queue-privacy-btn.is-active { background: var(--nf-accent, #ed2553) !important; color: #fff !important; }
         .nf-search-chips-bar {
-            display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-            max-width: 1180px; margin: 6px auto 8px; padding: 6px 12px;
+            display: flex; flex-wrap: nowrap; align-items: center; gap: 6px;
+            overflow-x: auto; scrollbar-width: none;
+            max-width: 1180px; margin: 4px auto 6px; padding: 4px 12px;
         }
+        .nf-search-chips-bar::-webkit-scrollbar { display: none; }
         .nf-sq-chip {
-            display: inline-flex; align-items: center; gap: 5px;
+            display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 68vw;
             background: #252525; border: 1px solid #3c3c3c; border-radius: 999px;
-            padding: 3px 8px 3px 10px; font-size: 12px; color: #e5e5e5;
+            padding: 2px 6px 2px 9px; font-size: 11px; color: #e5e5e5;
         }
         .nf-sq-chip.is-neg { background: #3b1c22; border-color: #7f1d1d; color: #fecaca; }
-        .nf-sq-flip { background: transparent; border: 0; color: inherit; cursor: pointer; font-size: 12px; font-weight: 600; padding: 0; }
+        .nf-sq-flip { background: transparent; border: 0; color: inherit; cursor: pointer; font-size: 11px; font-weight: 600; padding: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .nf-sq-del { background: transparent; border: 0; color: #999; cursor: pointer; font-size: 12px; padding: 0 2px; line-height: 1; }
         .nf-sq-del:hover { color: #fff; }
         .nf-back-to-top {
@@ -3745,9 +3748,9 @@
         .tag.tag-selected.tag-excluded { outline: 2px solid #ef4444 !important; background: rgba(239,68,68,.2) !important; }
         .tag.tag-selected.tag-excluded::before { content: '− '; font-weight: 900; color: #f87171; }
         .nf-series-card-pill { position: absolute; left: 6px; bottom: 6px; z-index: 65; background: rgba(24,24,34,.88); color: #93c5fd; border: 1px solid rgba(147,197,253,.4); border-radius: 5px; padding: 1px 5px; font-size: 10px; font-weight: 800; pointer-events: none; }
-        .nf-series-group-head { grid-column: 1 / -1; font-size: 12px; font-weight: 800; color: #93c5fd; padding: 10px 4px 2px; pointer-events: none; }
+        .nf-q-preview { display: none !important; position: absolute; top: calc(100% + 2px); z-index: 60; background: #26262f; border: 1px solid #3a3a46; color: #cfcfda; border-radius: 999px; padding: 2px 9px; font-size: 11px; line-height: 1.5; white-space: nowrap; max-width: 72vw; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 14px rgba(0,0,0,.45); pointer-events: none; }
         .nf-card-peek-btn { position: absolute; right: 6px; bottom: 32px; z-index: 68; width: 24px; height: 24px; min-width: 0 !important; min-height: 0 !important; max-width: 24px; max-height: 24px; padding: 0 !important; margin: 0; line-height: 1; box-sizing: border-box; border-radius: 50%; border: 1px solid rgba(255,255,255,.28); background: rgba(16,16,22,.82); color: #fff; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-        .nf-lang-cycle-pill { height: 32px; padding: 0 9px; border-radius: 8px; border: 1px solid #3a3a46; background: #22222c; color: #ddd; font-size: 11px; font-weight: 800; cursor: pointer; margin-left: 6px; flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
+        .nf-lang-cycle-pill { height: 32px; padding: 0 9px; border-radius: 8px; border: 1px solid #3a3a46; background: #2e2e38; color: #ddd; font-size: 11px; font-weight: 800; cursor: pointer; margin-left: 6px; flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
         @media (max-width: 644px) {
             nav.nf-has-lang-pill form.search { padding-right: calc(var(--nf-touch, 44px) + 44px) !important; }
             nav .nf-lang-cycle-pill {
@@ -3762,7 +3765,7 @@
                 touch-action: manipulation;
             }
         }
-        .nf-rand-page-btn { margin-left: 6px; padding: 5px 10px; border-radius: 6px; border: 1px solid #3a3a46; background: #22222c; color: #eee; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .nf-rand-page-btn { margin-left: 8px; height: 36px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid #3a3a46; background: #26262f; color: #eee; font-size: 15px; cursor: pointer; box-sizing: border-box; }
         .nf-quota-bar-wrap { width: 100%; height: 7px; background: #262632; border-radius: 999px; overflow: hidden; margin-bottom: 10px; }
         .nf-quota-bar-fill { height: 100%; background: var(--nf-accent, #ed2553); transition: width .25s ease; }
         .nf-q-meta-line { font-size: 11px; color: #f5c26b; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -15542,16 +15545,26 @@
         if (!qPreview) {
             qPreview = document.createElement('div');
             qPreview.className = 'nf-q-preview';
-            qPreview.style.cssText = 'font-size:11px;color:#888;padding:2px 4px;min-height:13px;';
+            qPreview.style.cssText = 'font-size:11px;pointer-events:none;';
             form.insertAdjacentElement('afterend', qPreview);
         }
         const updQPreview = () => {
             const suf = String(settings.defaultSearchSuffix || '').trim();
             const cur = (input.value || '').trim();
-            if (!cur) { qPreview.textContent = ''; return; }
-            if (!suf) { qPreview.textContent = `→ ${cur}`; return; }
-            const missing = suf.split(/\s+/).filter(Boolean).filter(t => !cur.toLowerCase().includes(t.toLowerCase()));
-            qPreview.textContent = missing.length ? `→ ${cur} ${missing.join(' ')}` : `→ ${cur}`;
+            let txt = '';
+            if (cur) {
+                if (!suf) txt = `→ ${cur}`;
+                else {
+                    const missing = suf.split(/\s+/).filter(Boolean).filter(t => !cur.toLowerCase().includes(t.toLowerCase()));
+                    txt = missing.length ? `→ ${cur} ${missing.join(' ')}` : `→ ${cur}`;
+                }
+            }
+            qPreview.textContent = txt;
+            qPreview.style.display = txt ? 'block' : 'none';
+            if (txt) {
+                qPreview.style.left = `${form.offsetLeft}px`;
+                qPreview.style.top = `${form.offsetTop + form.offsetHeight + 2}px`;
+            }
         };
         input.addEventListener('input', updQPreview);
         updQPreview();
@@ -18310,32 +18323,7 @@
             });
         }
 
-        // Search-result series grouping headers
-        if (window.location.pathname.startsWith('/search')) {
-            const sCards = [...document.querySelectorAll('#content .gallery[data-gid]')];
-            const sGroups = new Map();
-            sCards.forEach(c => {
-                const capEl = c.querySelector('.caption');
-                const raw = capEl?.dataset.nfOrigCap || capEl?.textContent || '';
-                const k = nfSeriesKey(raw);
-                if (!k) return;
-                if (!sGroups.has(k)) sGroups.set(k, []);
-                sGroups.get(k).push(c);
-            });
-            sGroups.forEach((members, k) => {
-                if (members.length < 2) return;
-                const first = members[0];
-                const prev = first.previousElementSibling;
-                if (prev?.classList.contains('nf-series-group-head') && prev.dataset.seriesKey === k) return;
-                const head = document.createElement('div');
-                head.className = 'nf-series-group-head';
-                head.dataset.seriesKey = k;
-                const capEl = first.querySelector('.caption');
-                const titleText = (capEl?.dataset.nfOrigCap || capEl?.textContent || '').replace(/\s+/g, ' ').trim();
-                head.textContent = `Series · ${titleText.slice(0, 60)} (${members.length})`;
-                first.insertAdjacentElement('beforebegin', head);
-            });
-        }
+        // (Search series group headers removed — the small card pill is enough.)
 
         // #5 Double-tap 2x zoom + #7 Long-strip dividers + #6 Auto-flip pill + #10 Safe exit
         if (isReader) {
