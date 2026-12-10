@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.8.3 Mobile
+// @version      4.8.4 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -2496,7 +2496,7 @@
         .queue-done { background: var(--nf-accent, #ed2553); }
         .queue-done:hover { background: #f15478; }
         .queue-dock-btn:disabled { opacity: 0.3; cursor: not-allowed; }
-        .queue-list { display: grid; align-content: start; grid-auto-rows: max-content; grid-template-columns: repeat(4, 1fr); scrollbar-width: none; touch-action: pan-x; gap: 6px; padding: 8px; max-height: min(430px, 52vh); max-height: min(430px, 52dvh); overflow-y: auto; overscroll-behavior: contain; margin: 0; list-style: none; content-visibility: auto; contain-intrinsic-size: 430px; }
+        .queue-list { display: grid; align-content: start; grid-auto-rows: max-content; grid-template-columns: repeat(3, 1fr); scrollbar-width: none; touch-action: pan-x; gap: 6px; padding: 8px; max-height: min(430px, 52vh); max-height: min(430px, 52dvh); overflow-y: auto; overscroll-behavior: contain; margin: 0; list-style: none; content-visibility: auto; contain-intrinsic-size: 430px; }
         .queue-item { display: flex; flex-direction: column; border: 1px solid #3a3a46; border-radius: 10px; background: #26262f; overflow: hidden; animation: queue-fade-in 0.25s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
         .queue-item:hover { background: #2e2e38; }
         .queue-image-wrapper { position: relative; display: block; flex: none; aspect-ratio: 5/7; border-radius: 10px 10px 0 0; overflow: hidden; background: #1c1c22; }
@@ -2797,10 +2797,10 @@
         .nf-gf-toggle-btn.has-active { color: var(--nf-accent, #ed2553); }
         .nf-grid-filter-bar {
             pointer-events: auto; display: none; flex-direction: column; align-items: stretch; gap: 8px;
-            position: fixed; bottom: calc(52px + var(--nf-sab)); left: calc(8px + var(--nf-sal));
+            position: fixed; bottom: calc(68px + var(--nf-sab)); left: calc(8px + var(--nf-sal));
             right: calc(8px + var(--nf-sar)); max-width: 540px; max-height: min(65dvh, 440px); overflow-y: auto;
-            padding: 10px 12px; contain: layout style; z-index: 162;
-            background: #1f1f1f; color: #eaeaea; border: 1px solid #353535; border-radius: 8px;
+            padding: 12px; contain: layout style; z-index: 162;
+            background: #1b1b22; color: #eaeaea; border: 1px solid #3a3a46; border-radius: 14px;
             box-shadow: 0 8px 28px rgba(0,0,0,0.75);
         }
         .nf-grid-filter-bar *, .nf-grid-filter-bar input, .nf-grid-filter-bar select, .nf-grid-filter-bar button { color: inherit; }
@@ -2809,8 +2809,8 @@
         .nf-grid-filter-input-wrap { position: relative; flex: 1 1 200px; min-width: 170px; display: flex; align-items: center; }
         .nf-grid-filter-input-wrap i { position: absolute; left: 10px; color: #777; font-size: 12px; pointer-events: none; }
         .nf-grid-filter-input {
-            width: 100%; height: 32px; padding: 0 28px 0 28px;
-            background: #262626; border: 1px solid #383838; border-radius: 4px;
+            width: 100%; height: 42px; padding: 0 28px 0 32px;
+            background: #26262f !important; border: 1px solid #3a3a46; border-radius: 10px;
             color: #eaeaea; font-size: 13px;
         }
         .nf-grid-filter-input:focus { outline: none; border-color: var(--nf-accent, #ed2553); }
@@ -2821,27 +2821,30 @@
         .nf-grid-filter-input:not(:placeholder-shown) ~ .nf-grid-filter-clear { display: inline-block; }
         .nf-grid-filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
         .nf-gf-chip {
-            background: #282828; color: #ccc; border: 1px solid #3a3a3a; border-radius: 4px;
-            padding: 4px 9px; font-size: 11px; font-weight: 700; cursor: pointer; user-select: none;
+            background: #26262f; color: #eee; border: 1px solid #3a3a46; border-radius: 999px;
+            padding: 7px 12px; min-height: 36px; display: inline-flex; align-items: center;
+            font-size: 12px; font-weight: 700; cursor: pointer; user-select: none;
         }
-        .nf-gf-chip:hover { background: #343434; color: #fff; }
+        .nf-gf-chip:hover { background: #32323e; color: #fff; }
         .nf-gf-chip.is-active { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); color: #fff; }
-        .nf-gf-reset { background: #333; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 4px 9px; font-size: 11px; font-weight: 700; cursor: pointer; }
-        .nf-gf-reset:hover { background: #444; color: #fff; }
+        .nf-gf-reset { background: #26262f; color: #eee; border: 1px solid #3a3a46; border-radius: 10px; padding: 7px 14px; min-height: 36px; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .nf-gf-reset:hover { background: #32323e; color: #fff; }
         .nf-gf-pages {
-            width: 66px; height: 30px; padding: 0 6px; background: #262626; border: 1px solid #383838;
-            border-radius: 4px; color: #eaeaea; font-size: 12px; text-align: center;
+            width: 76px; height: 40px; padding: 0 6px; background: #26262f !important; border: 1px solid #3a3a46;
+            border-radius: 10px; color: #eaeaea; font-size: 13px; text-align: center;
         }
         .nf-gf-sort, .nf-gf-lang {
-            height: 30px; padding: 0 8px; background: #262626; border: 1px solid #383838;
-            border-radius: 4px; color: #eaeaea; font-size: 12px; font-weight: 600; cursor: pointer;
+            height: 40px; padding: 0 10px; background: #26262f; border: 1px solid #3a3a46;
+            border-radius: 10px; color: #eaeaea; font-size: 12px; font-weight: 600; cursor: pointer;
         }
         .nf-gf-count { font-size: 11px; color: #8c8c8c; font-weight: 600; white-space: nowrap; }
+        .nf-grid-filter-bar button:not(.nf-grid-filter-clear) { background: #26262f; border: 1px solid #3a3a46; color: #eee; border-radius: 10px; min-height: 36px; font-weight: 600; cursor: pointer; }
+        .nf-grid-filter-bar button:not(.nf-grid-filter-clear):hover { background: #32323e; }
         .gallery.nf-gf-hidden { display: none !important; }
         @media (max-width: 600px) {
-            .nf-grid-filter-bar { padding: 10px; }
-            .nf-grid-filter-input { font-size: 16px; height: 38px; }
-            .nf-gf-pages { font-size: 16px; height: 36px; width: 72px; }
+            .nf-grid-filter-bar { padding: 12px; }
+            .nf-grid-filter-input { font-size: 16px; height: 44px; }
+            .nf-gf-pages { font-size: 16px; height: 40px; width: 76px; }
         }
 
         /* --- CONTINUE READING SHELF --- */
@@ -3038,7 +3041,7 @@
         body.nf-sleep-dim #image-container { filter: brightness(.55); }
 
         /* --- DOCK GRID DENSITY / UI TEXT SCALE / PORTRAIT JOIN --- */
-        body.nf-q-density-grid .queue-list { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 8px; }
+        body.nf-q-density-grid .queue-list { display: grid !important; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 10px; }
         body.nf-q-density-grid .queue-list .queue-item { margin: 0; }
         body.nf-q-density-grid .queue-list .queue-id { font-size: 11px; text-align: center; }
         body.nf-ui-s .queue-panel, body.nf-ui-s .nf-hist-item, body.nf-ui-s .nf-modal { font-size: 12px; }
@@ -3407,10 +3410,16 @@
         }
         .nf-save-taxonomy-btn:hover { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); color: #fff; }
         .nf-q-tag-pick {
-            height: 30px; padding: 0 8px; border-radius: 4px; border: 1px solid #3c3c3c;
-            background: #262626; color: #eee; font-size: 12px; cursor: pointer;
+            height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a3a46;
+            background: #26262f; color: #eee; font-size: 12px; font-weight: 600; cursor: pointer;
+            display: inline-flex; align-items: center; gap: 6px; flex: none;
         }
-        .nf-q-tag-pick:hover { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); }
+        .nf-q-folder-goal {
+            height: 40px; min-width: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid #3a3a46;
+            background: #26262f; color: #eee; font-size: 14px; cursor: pointer; flex: none;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+        .nf-q-tag-pick:hover, .nf-q-folder-goal:hover { background: #32323e; }
         .nf-stats-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .nf-stats-tag-chip {
             display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
