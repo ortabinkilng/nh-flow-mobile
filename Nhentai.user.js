@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.7.7 Mobile
+// @version      4.7.8 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -2680,14 +2680,14 @@
         body:not(.f-read-progress) .btn-resume-read { display: none !important; }
 
         .nf-gallery-note {
-            margin-top: 10px; padding: 10px; border-radius: 8px;
-            background: #2b2b2b; border: 1px solid #3a3a3a;
+            margin-top: 10px; padding: 12px; border-radius: 10px;
+            background: #26262f; border: 1px solid #3a3a46;
         }
         .nf-gallery-note-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 12px; font-weight: 700; color: #ddd; margin-bottom: 8px; }
         .nf-gallery-note-status { font-size: 11px; color: #999; font-weight: 500; }
         .nf-gallery-note-input {
-            width: 100%; min-height: 64px; resize: vertical; background: #222; color: #eee;
-            border: 1px solid #3a3a3a; border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.4;
+            width: 100%; min-height: 64px; resize: vertical; background: #1c1c22; color: #eee;
+            border: 1px solid #3a3a46; border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 13px; line-height: 1.4;
         }
         .nf-gallery-note-input:focus { outline: none; border-color: var(--nf-accent, #ed2553); }
         .nf-gallery-note-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
@@ -2848,24 +2848,24 @@
         .nf-cs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
         .nf-cs-title { font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #bbb; display: inline-flex; align-items: center; gap: 6px; }
         .nf-cs-title i { color: var(--nf-accent, #ed2553); }
-        .nf-cs-hide { background: transparent; border: none; color: #888; font-size: 11px; cursor: pointer; padding: 4px 8px; border-radius: 4px; }
-        .nf-cs-hide:hover { color: #fff; background: rgba(255,255,255,.06); }
+        .nf-cs-hide { background: #26262f; border: 1px solid #3a3a46; color: #eee; font-size: 11px; font-weight: 600; cursor: pointer; padding: 6px 12px; border-radius: 10px; }
+        .nf-cs-hide:hover { background: #32323e; }
         .nf-cs-track { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
         .nf-cs-track::-webkit-scrollbar { display: none; }
         .nf-cs-item {
-            flex: 0 0 176px; display: flex; flex-direction: column; background: #1e1e1e;
-            border: 1px solid #2e2e2e; border-radius: 6px; overflow: hidden;
+            flex: 0 0 176px; display: flex; flex-direction: column; background: #26262f;
+            border: 1px solid #3a3a46; border-radius: 10px; overflow: hidden;
             text-decoration: none !important; color: #eaeaea !important; scroll-snap-align: start;
             transition: border-color .12s, background .12s;
         }
-        .nf-cs-item:hover { border-color: #4a4a4a; background: #252525; }
-        .nf-cs-cover { display: block; aspect-ratio: 100/60; background: #262626; overflow: hidden; }
+        .nf-cs-item:hover { border-color: #4a4a58; background: #2e2e38; }
+        .nf-cs-cover { display: block; aspect-ratio: 100/60; background: #1c1c22; overflow: hidden; }
         .nf-cs-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
         .nf-cs-cover-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #555; font-size: 20px; }
         .nf-cs-info { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 7px; min-width: 0; }
         .nf-cs-name { font-size: 11px; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
         .nf-cs-progress { font-size: 10px; color: #9a9a9a; font-variant-numeric: tabular-nums; }
-        .nf-cs-bar { display: block; height: 3px; background: #2c2c2c; margin-top: auto; }
+        .nf-cs-bar { display: block; height: 3px; background: #1a1a20; margin-top: auto; }
         .nf-cs-bar > span { display: block; height: 100%; background: var(--nf-accent, #ed2553); }
         @media (max-width: 600px) {
             .nf-continue-shelf { padding: 0 8px; margin: 8px auto 4px; }
