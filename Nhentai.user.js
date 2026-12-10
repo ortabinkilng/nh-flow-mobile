@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.8.1 Mobile
+// @version      4.8.2 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -3287,12 +3287,13 @@
             .nh-ss-quickrail:empty { display: none; }
         }
 
-        .nf-reader-menu-toggle {
-            display: inline-flex; align-items: center; justify-content: center;
-            min-width: 36px; min-height: 36px; padding: 0 8px; border-radius: 5px;
-            background: transparent; color: #eaeaea; cursor: pointer; margin-left: auto;
+        body.nf-is-reader .reader-bar .nf-reader-menu-toggle {
+            display: inline-flex !important; align-items: center; justify-content: center;
+            min-width: 44px !important; min-height: 44px !important; padding: 0 8px; border-radius: 10px !important;
+            background: #26262f !important; border: 1px solid #3a3a46 !important; color: #eee !important; cursor: pointer; margin-left: auto;
         }
-        .nf-reader-menu-toggle.is-open { background: #2f2f2f; color: #fff; }
+        body.nf-is-reader .reader-bar .nf-reader-menu-toggle.is-open { background: #32323e !important; color: #fff !important; }
+        body.nf-is-reader .reader-bar .nf-reader-menu-toggle.has-auto { color: #4ade80 !important; }
         .nf-reader-menu-toggle.has-auto { color: #4ade80; }
         body.nf-is-reader .reader-bar:last-of-type.nf-reader-tools-open { flex-wrap: wrap !important; height: auto !important; padding-bottom: 8px !important; row-gap: 6px; }
         body.nf-is-reader .reader-bar:last-of-type:not(.nf-reader-tools-open) .reader-buttons-right { display: none !important; }
@@ -3300,14 +3301,14 @@
         .reader-bar.nf-reader-tools-open .nf-reader-tools-drawer { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; padding-top: 6px; border-top: 1px solid #2e2e2e; }
         body.nf-is-reader .reader-bar:last-of-type.nf-reader-tools-open .reader-buttons-right { display: flex !important; flex-wrap: wrap; gap: 6px; justify-content: center; width: 100%; padding-top: 6px; border-top: 1px solid #2e2e2e; }
         /* Reader toolbar: equal cells in the unified Trending design */
-        .reader-bar .reader-buttons-right .btn, .nf-reader-tools-drawer .btn {
+        body.nf-is-reader .reader-bar:last-of-type .reader-buttons-right .btn, .nf-reader-tools-drawer .btn {
             flex: 1 1 96px; max-width: 168px; height: 44px !important; min-height: 44px;
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
             background: #26262f !important; border: 1px solid #3a3a46 !important; color: #eee !important;
             border-radius: 10px !important; box-shadow: none !important; white-space: nowrap;
         }
-        .reader-bar .reader-buttons-right .btn.is-active { background: #5b26ed !important; color: #fff !important; border-color: #5b26ed !important; }
-        .reader-bar .reader-buttons-right .btn-reader-auto.is-playing { background: #166534 !important; color: #fff !important; border-color: #166534 !important; }
+        body.nf-is-reader .reader-bar:last-of-type .reader-buttons-right .btn.is-active { background: #5b26ed !important; color: #fff !important; border-color: #5b26ed !important; }
+        body.nf-is-reader .reader-bar:last-of-type .reader-buttons-right .btn-reader-auto.is-playing { background: #166534 !important; color: #fff !important; border-color: #166534 !important; }
         .reader-bar .nf-reader-auto-wrap { flex: 1 1 96px; max-width: 168px; margin-right: 0; }
         .reader-bar .nf-reader-auto-wrap .btn-reader-auto { flex: 1 1 auto; }
         .reader-bar .nf-reader-auto-sec { flex: 0 0 58px; min-height: 44px; background: #26262f; border: 1px solid #3a3a46; color: #eee; border-radius: 10px; }
