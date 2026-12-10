@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.8.4 Mobile
+// @version      4.8.5 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -2887,7 +2887,7 @@
         .nf-q-extra-actions { display: flex; gap: 6px; padding: 8px; background: #1b1b22; border-bottom: 1px solid #3a3a46; justify-content: space-between; flex-wrap: wrap; }
         .nf-q-mini-btn { cursor: pointer; font-size: 12px; font-weight: 600; color: #eee !important; background: #26262f; padding: 8px 12px; min-height: 36px; border-radius: 10px; border: 1px solid #3a3a46; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
         .nf-q-mini-btn:hover { background: #32323e; color: #fff !important; }
-        .nf-q-status-row { display: flex; gap: 6px; padding: 8px; overflow-x: auto; scrollbar-width: none; background: #1b1b22; border-bottom: 1px solid #3a3a46; align-items: center; }
+        .nf-q-status-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; overflow: visible; scrollbar-width: none; background: #1b1b22; border-bottom: 1px solid #3a3a46; align-items: center; }
         .nf-q-status-row::-webkit-scrollbar { display: none; }
         .nf-q-status-chip { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 5px 11px; background: #26262f; border: 1px solid #3a3a46; border-radius: 999px; color: #eee; font-size: 12px; font-weight: 600; cursor: pointer; }
         .nf-q-status-chip.is-active { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); color: #fff; }
@@ -3412,7 +3412,7 @@
         .nf-q-tag-pick {
             height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a3a46;
             background: #26262f; color: #eee; font-size: 12px; font-weight: 600; cursor: pointer;
-            display: inline-flex; align-items: center; gap: 6px; flex: none;
+            display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto;
         }
         .nf-q-folder-goal {
             height: 40px; min-width: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid #3a3a46;
@@ -3461,8 +3461,8 @@
             color: #fde68a; font-size: 10px; font-weight: 800; pointer-events: none;
         }
         body:not(.nf-similar-badges) .nf-similar-badge { display: none !important; }
-        .nf-q-folder-row { padding: 6px 10px 0; display: flex; gap: 6px; align-items: center; }
-        .nf-q-folder-select { flex: 1; height: 40px; background: #1c1c22; border: 1px solid #3a3a46; border-radius: 10px; color: #eee; font-size: 12px; padding: 0 10px; }
+        .nf-q-folder-row { padding: 8px 10px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .nf-q-folder-select { flex: 1 1 100%; height: 40px; background: #1c1c22; border: 1px solid #3a3a46; border-radius: 10px; color: #eee; font-size: 12px; padding: 0 10px; }
         .nf-q-folder-pill {
             position: static; width: 100%; height: 32px; padding: 0 8px; border-radius: 8px;
             background: #1c1c22; border: 1px solid #3a3a46; color: #d8ccff;
