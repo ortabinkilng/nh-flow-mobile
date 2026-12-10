@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.6.1 Mobile
+// @version      4.6.2 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -8505,7 +8505,7 @@
                         }, 350);
                     }
                 }
-                if (!settings.readerSwipe) return;
+                if (!settings.readerSwipe && !settings.readerSwipeDownExit && settings.readerDoubleTapCenter === 'zoom' && !settings.readerDoubleTapTheater) return;
                 rTouch = {
                     x: tx,
                     y: ty,
@@ -8564,7 +8564,7 @@
                     }
                 }
 
-                if (dt < 650 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                if (settings.readerSwipe && dt < 650 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
                     suppressReaderClickUntil = performance.now() + 400;
                     const isRtl = settings.readerTapDirection === 'rtl';
                     const goNext = isRtl ? (dx > 0) : (dx < 0);
@@ -8575,7 +8575,7 @@
                 if (imageContainer.dataset.nfTranslateArmed === '1') return;
                 const teTarget = e.target instanceof Element ? e.target : null;
                 if (teTarget && teTarget.closest('.exit-fs-indicator, .nf-reader-end-prompt, .nf-img-retry-btn, .nf-split-bar, .nf-translate-bubble, button')) return;
-                if (dt < 260 && Math.abs(dx) < 16 && Math.abs(dy) < 16 && !(window.visualViewport && window.visualViewport.scale > 1.05)) {
+                if (settings.readerSwipe && dt < 260 && Math.abs(dx) < 16 && Math.abs(dy) < 16 && !(window.visualViewport && window.visualViewport.scale > 1.05)) {
                     const rect = imageContainer.getBoundingClientRect();
                     const ratio = rect.width ? (endX - rect.left) / rect.width : 0.5;
                     const zone = numSetting('readerTapZonePct') / 100;
@@ -13201,7 +13201,8 @@
             return;
         }
         const anchor = document.getElementById('nf-continue-shelf')
-            || document.querySelector('#content .index-container:not(.index-popular)');
+            || document.querySelector('#content .index-container:not(.index-popular)')
+            || document.querySelector('#content div.container');
         if (!anchor || !anchor.parentNode) return;
 
         const bar = existing || document.createElement('div');
@@ -13579,6 +13580,9 @@
                 if (ic && (settings.readerDoubleTapCenter === 'zoom' || (settings.readerDoubleTapZoom && !settings.readerDoubleTapTheater)) && ic.dataset.nfZoomBound !== '1') {
                     try { nfEnhanceExtrasDom(); } catch (err) { console.error('[NHentai Flow] observer step failed: nfEnhanceExtrasDom', err); }
                 }
+                if (settings.readerSafeExitConfirm && document.querySelector('.reader-bar a.go-back:not([data-nf-safe-exit]), .reader-bar .back-to-gallery:not([data-nf-safe-exit])')) {
+                    try { nfEnhanceExtrasDom(); } catch (err) { console.error('[NHentai Flow] observer step failed: nfEnhanceExtrasDom', err); }
+                }
                 const nfBtn = document.getElementById('nf-settings-btn');
                 if (!nfBtn || nfBtn.dataset.nfFallback === '1') initSettingsMenu();
                 return;
@@ -13644,7 +13648,7 @@
         let observerPending = false;
         let sawRelevantMutation = false;
         const domObserver = new MutationObserver((mutations) => {
-            if (isReader && lastUrl === location.href && document.querySelector('.nf-reader-menu-toggle') && document.querySelector(SEL.imageContainer)?.dataset.readerInit === '1' && document.querySelector(SEL.imageContainer)?.dataset.nfExtBound === '1') return;
+            if (isReader && lastUrl === location.href && document.querySelector('.nf-reader-menu-toggle') && document.querySelector(SEL.imageContainer)?.dataset.readerInit === '1' && document.querySelector(SEL.imageContainer)?.dataset.nfExtBound === '1' && (!settings.readerSafeExitConfirm || !document.querySelector('.reader-bar a.go-back:not([data-nf-safe-exit]), .reader-bar .back-to-gallery:not([data-nf-safe-exit])'))) return;
             for (let i = 0; i < mutations.length && !sawRelevantMutation; i++) {
                 const m = mutations[i];
                 if (!m.addedNodes.length) continue;
@@ -13760,12 +13764,14 @@
 
     function nfSyncOrientationProfile() {
         if (!isReader || !settings.readerOrientationProfiles) return;
-        const desired = window.innerWidth < window.innerHeight
+        const fitMap = { width: 'fit-width', height: 'fit-height', original: 'original', 'fit-width': 'fit-width', 'fit-height': 'fit-height', default: 'default' };
+        const rawDesired = window.innerWidth < window.innerHeight
             ? (settings.readerPortraitFit || 'width')
             : (settings.readerLandscapeFit || 'height');
+        const desired = fitMap[rawDesired] || (window.innerWidth < window.innerHeight ? 'fit-width' : 'fit-height');
         if (settings.readerFitMode !== desired) {
             settings.readerFitMode = desired;
-            applySettings();
+            saveSettings();
         }
     }
 
@@ -13798,6 +13804,7 @@
 
         step(initSearchFlow);
         step(nfInitForYouSearchChips);
+        step(initSearchQueryChips);
         step(observeNavGutter);
         step(observeGalleryCards);
         step(initReaderMode);
@@ -15286,7 +15293,19 @@
                 const normKey = nfNormalizeSeriesTitle(rawTitle);
                 const chNum = nfExtractChapterNum(rawTitle);
                 const dupKey = normKey.length >= 6 ? `${normKey}|${chNum}` : '';
-                if (dupKey && dupSeen.has(dupKey)) {
+                // Compare against cards currently in the DOM (not a persistent seen-set:
+                // hydration replaces card nodes, which made every card flag its former self).
+                let isDup = false;
+                if (dupKey) {
+                    isDup = [...document.querySelectorAll(`#content ${SEL.gallery}`)].some(other => {
+                        if (other === card) return false;
+                        const oc = other.querySelector(SEL.caption);
+                        const oRaw = oc?.dataset.nfOrigCap || oc?.textContent || '';
+                        const oNorm = nfNormalizeSeriesTitle(oRaw);
+                        return oNorm.length >= 6 && `${oNorm}|${nfExtractChapterNum(oRaw)}` === dupKey;
+                    });
+                }
+                if (isDup) {
                     if (!existingDup) {
                         existingDup = document.createElement('span');
                         existingDup.className = 'nf-dup-pill';
@@ -15295,9 +15314,8 @@
                         card.appendChild(existingDup);
                     }
                     existingDup.style.display = '';
-                } else {
-                    if (dupKey) dupSeen.add(dupKey);
-                    if (existingDup) existingDup.style.display = 'none';
+                } else if (existingDup) {
+                    existingDup.style.display = 'none';
                 }
             } else if (existingDup) {
                 existingDup.style.display = 'none';
@@ -17451,7 +17469,7 @@
             const idEl = document.getElementById('gallery_id');
             const pgText = document.querySelector('#tags .tag-container a[href*="pages"] .name, #tags')?.textContent || '';
             const pgM = pgText.match(/(\d+)\s*pages/i) || document.body.textContent.match(/Pages:\s*(\d+)/i);
-            if (idEl && pgM && !idEl.querySelector('.nf-gal-readtime-badge')) {
+            if (settings.showReadTimeEstimate && idEl && pgM && !idEl.querySelector('.nf-gal-readtime-badge')) {
                 const pages = parseInt(pgM[1], 10) || 0;
                 if (pages > 0) {
                     const sp = document.createElement('span');
