@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.7.6 Mobile
+// @version      4.7.7 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -2473,8 +2473,9 @@
         body.tag-select-active #info-block > :not(#info):not(#tags):not(.buttons):not(.btn-group):not(.tag-container):not(:has(#tags)):not(:has(.buttons)):not(:has(.btn-group)):not(:has(.tag-container)):not(:has(.btn-tag-selector)),
         body.tag-select-active #cover { display: none !important; }
         body.tag-select-active #info-block, body.tag-select-active #info { width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; }
-        .comments-scroll-btn { color: #d9d9d9; position: fixed; bottom: 20px; left: 20px; display: flex; padding: .7em; border-radius: 5px; min-width: 42px; min-height: 42px; background: #1a1a1a; cursor: pointer; align-items: center; justify-content: center; pointer-events: auto; z-index: 155; }
-        .comments-count, .queue-count { position: absolute; top: -4px; right: -4px; background: var(--nf-accent, #ed2553); font-size: 10px; font-weight: bold; min-width: 18px; height: 18px; border-radius: 9px; display: flex; align-items: center; justify-content: center; padding: 0 4px; user-select: none; box-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+        .comments-scroll-btn { color: #eee; position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; min-height: 44px; border-radius: 10px; border: 1px solid #3a3a46; background: #26262f; cursor: pointer; font-size: 14px; font-weight: 600; }
+        .comments-count { background: var(--nf-accent, #ed2553); color: #fff; font-size: 11px; font-weight: 700; min-width: 22px; height: 20px; border-radius: 999px; display: flex; align-items: center; justify-content: center; padding: 0 6px; user-select: none; }
+        .queue-count { position: absolute; top: -4px; right: -4px; background: var(--nf-accent, #ed2553); font-size: 10px; font-weight: bold; min-width: 18px; height: 18px; border-radius: 9px; display: flex; align-items: center; justify-content: center; padding: 0 4px; user-select: none; box-shadow: 0 2px 4px rgba(0,0,0,0.5); }
 
         /* --- QUEUE --- */
         .queue-dock { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; align-items: flex-end; z-index: 160; pointer-events: none; }
@@ -2520,7 +2521,6 @@
             .q-discover { min-width: 121px !important; }
             .queue-dock { bottom: calc(10px + var(--nf-sab)); right: calc(10px + var(--nf-sar)); padding-bottom: 0; }
             .queue-toggle-btn { font-size: 18px; border-radius: 50%; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; }
-            .comments-scroll-btn { bottom: env(safe-area-inset-bottom, 0px); left: 0; font-size: 20px; border-radius: 0 8px 0 0; min-width: 54px; min-height: 46px; }
             .queue-count { right: 36px; top: 2px; }
             .queue-toggle-btn:hover, .queue-toggle-btn.active { background: #1a1a1a; }
             .queue-panel { margin-right: 8px; }
@@ -9935,12 +9935,13 @@
     }
 
     function cbCreate() {
-        const btn = document.createElement('div');
-        btn.className = 'comments-scroll-btn';
-        btn.setAttribute('role', 'button');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn comments-scroll-btn';
         btn.setAttribute('aria-label', 'Jump to comments or top');
+        btn.title = 'Go to comments';
         btn.innerHTML = `
-            <i class="fa fa-comments btn-icon"></i>
+            <i class="fa fa-comments btn-icon"></i><span>Comments</span>
             <div class="comments-count" style="display: none;">0</div>
         `;
         btn.onclick = (e) => {
@@ -9952,7 +9953,11 @@
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             }
         };
-        document.body.appendChild(btn);
+        const qBtn = document.querySelector('.btn-queue-add');
+        const btns = document.querySelector('#info .buttons, #info-block .buttons, #info .btn-group, #info-block .btn-group');
+        if (qBtn) qBtn.insertAdjacentElement('afterend', btn);
+        else if (btns) btns.appendChild(btn);
+        else document.body.appendChild(btn);
         CB.btn = btn;
         CB.badge = btn.querySelector('.comments-count');
         CB.icon = btn.querySelector('.btn-icon');
