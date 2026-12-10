@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.7.4 Mobile
+// @version      4.7.5 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -2425,8 +2425,8 @@
         .nf-goal-input:focus { outline: none; border-color: var(--nf-accent, #ed2553); }
         .nf-goal-hint { font-size: 11px; color: #888; padding-bottom: 8px; }
         .nf-stats-note { font-size: 12px; color: #999; line-height: 1.5; margin: 0; padding: 2px 2px 0; }
-        .nf-btn { -webkit-appearance: none; appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 9px 14px; border: none; border-radius: 4px; background: #2a2a2a; color: var(--nf-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
-        .nf-btn:hover:not(:disabled) { background: #343434; }
+        .nf-btn { -webkit-appearance: none; appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 9px 14px; border: 1px solid #3a3a46; border-radius: 10px; background: #26262f; color: var(--nf-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .12s, border-color .12s; }
+        .nf-btn:hover:not(:disabled) { background: #32323e; }
         .nf-btn:disabled { opacity: .6; cursor: default; }
         .nf-btn-primary { background: var(--nf-accent); color: #fff; }
         .nf-btn-primary:hover:not(:disabled) { background: var(--nf-accent-hover); }
@@ -3768,6 +3768,13 @@
             }
         }
         .nf-rand-page-btn { margin-left: 8px; height: 36px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid #3a3a46; background: #26262f; color: #eee; font-size: 15px; cursor: pointer; box-sizing: border-box; }
+        /* Unified button design — matches Explore Today's Trending everywhere */
+        .nf-gal-ext-bar .btn, .nf-reader-tools-drawer .btn, .btn-resume-read, .btn-tag-selector, .btn-queue-add, .btn-tag-search, .btn-tag-blacklist, #info .buttons .btn, #info-block .buttons .btn, #info .btn-group .btn, #info-block .btn-group .btn, .nf-reader-jump button {
+            background: #26262f !important; border: 1px solid #3a3a46 !important; color: #eee !important;
+            border-radius: 10px !important; box-shadow: none !important;
+        }
+        .nf-watch-pill { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; background: #26262f; border-color: #3a3a46; color: #eee; font-size: 12px; }
+        .nf-hide-read-pill, .nf-gf-toggle-btn, .queue-toggle-btn { background: #26262f; border-color: #3a3a46; }
         .nf-quota-bar-wrap { width: 100%; height: 7px; background: #262632; border-radius: 999px; overflow: hidden; margin-bottom: 10px; }
         .nf-quota-bar-fill { height: 100%; background: var(--nf-accent, #ed2553); transition: width .25s ease; }
         .nf-q-meta-line { font-size: 11px; color: #f5c26b; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
