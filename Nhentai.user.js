@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.6.0 Mobile
+// @version      4.6.1 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
-// @homepageURL  https://greasyfork.org/en/scripts/608908-nhentai-flow
-// @supportURL   https://greasyfork.org/en/scripts/608908-nhentai-flow/feedback
+// @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
+// @supportURL   https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy/feedback
 // @downloadURL  https://raw.githubusercontent.com/ortabinkilng/nh-flow-mobile/main/Nhentai.user.js
 // @updateURL    https://raw.githubusercontent.com/ortabinkilng/nh-flow-mobile/main/Nhentai.user.js
 // @match        *://nhentai.net/*
@@ -12275,7 +12275,7 @@
                 ['emerald', 'Emerald Green'],
                 ['amber', 'Warm Amber']
             ]},
-            ['cleanCardTitles', 'Clean card titles', 'Strip [Artist], (Event), and [Language] tags from card captions for cleaner mobile reading.'],
+            ['cleanCardTitles', 'Clean card titles', 'Strip [Artist], (Parody), (Event), [Language], and credit tags from card captions for cleaner mobile reading.'],
             ['previewNav', 'Card page flipping', "Flip through a gallery's pages directly on its card."],
             ['touchPreview', 'Touch preview', 'On touch screens, tap a card to reveal controls and swipe horizontally to flip pages.'],
             ['showTagOverlay', 'Tag overlay', 'Click TAGS on a card to see its tags.'],
@@ -15163,17 +15163,10 @@
     function nfCleanTitleText(raw) {
         const str = String(raw || '').trim();
         if (!str) return '';
-        const stripSet = new Set(['english', 'japanese', 'chinese', 'korean', 'spanish', 'french', 'german', 'russian', 'italian', 'portuguese', 'digital', 'color', 'colour', 'colored', 'coloured', 'b/w', 'bw', 'mono', 'uncensored', 'censored', 'decensored', 'ai translated', 'ai translation', 'mtl', 'raw', 'full color', 'full colour']);
-        const isStrippable = (content) => {
-            const c = String(content || '').trim().toLowerCase();
-            if (!c) return false;
-            return stripSet.has(c) || /^c\d{2,3}$/i.test(c) || /^(comic|comiket|event)\b/i.test(c) || c.includes('ai translation') || c.includes('ai translated');
-        };
         let cleaned = str.replace(/^(?:\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^}]*\})\s*)+/, '').trim();
+        // Strip all trailing groups: languages, credits, events, and parodies.
         let trail;
-        while ((trail = cleaned.match(/\s*(?:\[([^\]]*)\]|\{([^}]*)\}|\(([^)]*)\))\s*$/))) {
-            const content = trail[1] ?? trail[2] ?? trail[3] ?? '';
-            if (!isStrippable(content)) break;
+        while ((trail = cleaned.match(/\s*(?:\[[^\]]*\]|\{[^}]*\}|\([^)]*\))\s*$/))) {
             cleaned = cleaned.slice(0, trail.index).trim();
             if (!cleaned) break;
         }
