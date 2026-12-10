@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.8.6 Mobile
+// @version      4.8.7 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -2534,26 +2534,26 @@
         }
 
         /* --- QUEUE PAGE --- */
-        .queue-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; margin-top: -15px; margin-bottom: -4px; }
-        .queue-group { display: flex; margin: 10px; flex-wrap: wrap; }
-        .queue-group.segmented { border-radius: 5px; overflow: hidden; }
-        .queue-group.segmented .btn-q-tool { border-radius: 0; }
-        .queue-group.segmented .btn-q-tool + .btn-q-tool { border-left: 1px solid #0d0d0d; }
-        .queue-group.segmented .q-sort-label + .btn-q-tool { border-left: 1px solid #0d0d0d; }
-        .btn-q-tool, .q-sort-label, .q-discover { background: #1a1a1a; color: #d9d9d9; border: none; border-radius: 5px; padding: .5em .65em; font-size: 20px; line-height: 1.42857143; cursor: pointer; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; }
-        .btn-q-tool::after { content: attr(data-text); font-weight: bold; height: 0; visibility: hidden; overflow: hidden; user-select: none; pointer-events: none; }
-        .btn-q-tool.active { background: #2e2e2e; font-weight: bold; }
-        .q-sort-label { border-radius: 0; cursor: default; }
-        .q-discover { background: linear-gradient(90deg, #5b26ed, var(--nf-accent, #ed2553), #5b26ed); background-size: 200% 100%; background-position: 0% 50%; min-width: 151px; }
+        .queue-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; margin-top: -6px; margin-bottom: 2px; }
+        .queue-group { display: flex; margin: 6px; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+        .queue-group.segmented { background: #1c1c22; border: 1px solid #3a3a46; border-radius: 10px; padding: 3px; gap: 3px; }
+        .queue-group.segmented .btn-q-tool { border-radius: 8px; border: none; background: transparent; min-height: 36px; padding: 6px 10px; }
+        .queue-group.segmented .btn-q-tool + .btn-q-tool { border-left: none; }
+        .queue-group.segmented .q-sort-label + .btn-q-tool { border-left: none; }
+        .btn-q-tool, .q-sort-label, .q-discover { background: #26262f; color: #eee; border: 1px solid #3a3a46; border-radius: 10px; padding: 8px 12px; min-height: 40px; font-size: 12.5px; font-weight: 600; line-height: 1.2; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+        .btn-q-tool::after { content: none; }
+        .btn-q-tool.active { background: var(--nf-accent, #ed2553); border-color: var(--nf-accent, #ed2553); color: #fff; font-weight: 700; }
+        .q-sort-label { background: transparent; border: none; cursor: default; color: #999; font-weight: 700; padding: 0 6px; min-height: 36px; }
+        .q-discover { min-width: 150px; font-weight: 700; }
         @media (prefers-reduced-motion: no-preference) { .q-discover.is-processing { animation: q-discover-gradient 1.5s linear infinite; } }
         @keyframes q-discover-gradient { 0% { background-position: 0% 50%; } 100% { background-position: -200% 50%; } }
-        .q-discover-info { position: relative; align-self: center; margin-left: 8px; }
-        .q-discover-info > summary { box-sizing: border-box; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; list-style: none; font-size: 18px; cursor: pointer; user-select: none; }
-        .q-discover-info > p { position: absolute; top: calc(100% + 8px); right: 0; z-index: 200; box-sizing: border-box; width: min(260px, 75vw); padding: 10px 12px; border-radius: 5px; background: #383838; color: #f0e8ff; box-shadow: 0 4px 14px rgba(0,0,0,.5); text-align: left; }
-        .btn-q-tool:hover { background: #333; }
+        .q-discover-info { position: relative; align-self: center; margin-left: 2px; }
+        .q-discover-info > summary { box-sizing: border-box; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; list-style: none; font-size: 18px; cursor: pointer; user-select: none; background: #26262f; border: 1px solid #3a3a46; border-radius: 10px; color: #eee; }
+        .q-discover-info > p { position: absolute; top: calc(100% + 8px); right: 0; z-index: 200; box-sizing: border-box; width: min(260px, 75vw); padding: 10px 12px; border-radius: 10px; background: #26262f; border: 1px solid #3a3a46; color: #f0e8ff; box-shadow: 0 4px 14px rgba(0,0,0,.5); text-align: left; }
+        .btn-q-tool:hover { background: #32323e; }
         @media (max-width: 480px) {
             .queue-group { margin: 6px; }
-            .btn-q-tool, .q-discover, .q-sort-label { font-size: 14px; padding: .45em .55em; }
+            .btn-q-tool, .q-discover, .q-sort-label { font-size: 12.5px; padding: 8px 10px; }
         }
 
         /* --- SAVED SEARCHES STYLES --- */
@@ -2913,33 +2913,35 @@
         .queue-item .nf-spoiler-badge { top: 4px; bottom: auto; left: 50%; transform: translateX(-50%); }
         body.nf-queue-sheet-open #nf-gf-dock, body.nf-queue-sheet-open .nf-back-to-top { display: none !important; }
         .nf-q-card-top-btn {
-            position: absolute; top: 6px; left: 6px; z-index: 25;
-            background: rgba(91, 38, 237, 0.9); color: #fff; border: none; border-radius: 4px;
-            padding: 4px 7px; font-size: 11px; font-weight: 700; cursor: pointer;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+            position: static; flex: 1 1 auto; height: 36px; padding: 0 10px;
+            display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+            background: #1c1c22; color: #d8ccff; border: 1px solid #3a3a46; border-radius: 8px;
+            font-size: 12px; font-weight: 700; cursor: pointer;
         }
-        .nf-q-card-top-btn:hover { background: #7f55f1; }
+        .nf-q-card-top-btn:hover { background: #32323e; }
         .nf-q-page-status-row {
             background: transparent; border-bottom: none; overflow: visible;
             justify-content: center; flex-wrap: wrap;
             max-width: 820px; margin: 0 auto; padding: 2px 10px 8px;
         }
-        .nf-q-card-controls {
-            position: absolute; top: 6px; right: 6px; z-index: 26;
-            display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
-            justify-content: flex-end; max-width: calc(100% - 12px);
+        .nf-q-card-actions {
+            display: flex; align-items: center; gap: 4px; padding: 6px;
+        }
+        #nf-queue-root .gallery {
+            display: flex; flex-direction: column;
+            background: #26262f; border: 1px solid #3a3a46; border-radius: 10px; overflow: hidden;
         }
         .nf-q-card-note {
-            position: absolute; left: 6px; bottom: 42px; z-index: 24;
-            background: rgba(40,40,40,.92); color: #f0c75e; border-radius: 4px;
-            padding: 3px 6px; font-size: 11px; line-height: 1; pointer-events: none;
-            box-shadow: 0 2px 6px rgba(0,0,0,.35);
+            position: static; flex: none; height: 36px; padding: 0 8px;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: #1c1c22; color: #f0c75e; border: 1px solid #3a3a46; border-radius: 8px;
+            font-size: 12px; line-height: 1; pointer-events: none;
         }
         .nf-q-card-pin-btn, .nf-q-card-move-btn {
-            background: rgba(24, 24, 24, 0.88); color: #fff; border: none;
-            border-radius: 4px; min-width: 26px; height: 26px; padding: 0 6px;
+            background: #1c1c22; color: #eee; border: 1px solid #3a3a46;
+            border-radius: 8px; width: 36px; height: 36px; padding: 0; flex: none;
             display: inline-flex; align-items: center; justify-content: center;
-            font-size: 11px; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+            font-size: 13px; cursor: pointer;
         }
         .nf-q-card-pin-btn:hover, .nf-q-card-move-btn:hover { background: #5b26ed; }
         .nf-q-card-pin-btn.is-pinned { background: #b8860b; }
@@ -3000,11 +3002,12 @@
             background: #1c1c22; color: #eee; font-size: 13px; cursor: pointer;
         }
         .nf-q-card-peek-btn {
-            background: rgba(24, 24, 24, 0.88); color: #fff; border: none; border-radius: 4px;
-            min-width: 26px; height: 26px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center;
-            font-size: 11px; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+            background: #1c1c22; color: #eee; border: 1px solid #3a3a46; border-radius: 8px;
+            width: 36px; height: 36px; padding: 0; flex: none;
+            display: inline-flex; align-items: center; justify-content: center;
+            font-size: 13px; cursor: pointer;
         }
-        .nf-q-card-peek-btn:hover { background: #5b26ed; }
+        .nf-q-card-peek-btn:hover { background: #32323e; }
         .nf-hist-peek-btn {
             flex: 0 0 auto; width: 32px; height: 32px; min-height: 32px; padding: 0; border: none; border-radius: 6px;
             background: #333; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 13px;
@@ -3145,7 +3148,7 @@
             .nf-setting-row { min-height: 48px; }
 
             .queue-toolbar { gap: 6px; }
-            .queue-group { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+            .queue-group { flex-wrap: wrap; overflow: visible; max-width: 100%; scrollbar-width: none; }
             .btn-q-tool, .q-sort-label, .q-discover { min-height: 44px; min-width: 44px; font-size: 13px; }
             .q-discover { min-width: 120px !important; }
             #nf-qp-filter { height: 44px; font-size: 16px; }
@@ -3612,11 +3615,7 @@
 
             .nf-q-card-top-btn {
                 display: inline-flex; align-items: center; justify-content: center;
-                min-width: var(--nf-touch); min-height: var(--nf-touch);
                 padding: 0 10px; font-size: 12px;
-            }
-            .nf-q-card-pin-btn, .nf-q-card-move-btn {
-                min-width: var(--nf-touch); height: var(--nf-touch); font-size: 13px;
             }
             .nf-q-card-controls { top: 6px; right: 6px; }
             .nf-range-reset {
@@ -6134,12 +6133,10 @@
                              data-src="${escHtml(safeUrl(item.coverUrl))}"
                              loading="lazy"
                              style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover;" />
-                        ${noteBadge}
                         ${shieldedIds.has(String(item.id)) ? '<span class="nf-spoiler-badge">Spoiler</span>' : ''}
                         <div class="caption">${escHtml(item.title)}${(getGalleryRating(item.id) > 0 || getGalleryNote(item.id)) ? `<div class="nf-q-meta-line">${getGalleryRating(item.id) > 0 ? '★'.repeat(getGalleryRating(item.id)) + ' ' : ''}${escHtml(getGalleryNote(item.id).replace(/\s+/g, ' ').slice(0, 60))}</div>` : ''}</div>
                     </a>
-                    <div class="nf-q-card-controls">${pinBtn}${moveControls}<button type="button" class="nf-q-card-peek-btn" data-cardpeek-gid="${escHtml(item.id)}" title="Quick peek" aria-label="Quick peek #${escHtml(item.id)}"><i class="fa fa-eye"></i></button><button type="button" class="nf-q-card-peek-btn nf-q-card-snooze-btn" data-cardsnooze-gid="${escHtml(item.id)}" title="Snooze item" aria-label="Snooze #${escHtml(item.id)}"><i class="fa fa-clock"></i></button></div>
-                    ${!queuePageReorderMode && !isFirstOverall ? `<button type="button" class="nf-q-card-top-btn" data-top-gid="${escHtml(item.id)}" title="Move to top of queue"><i class="fa fa-arrow-up"></i> Top</button>` : ''}
+                    <div class="nf-q-card-actions">${pinBtn}${moveControls}<button type="button" class="nf-q-card-peek-btn" data-cardpeek-gid="${escHtml(item.id)}" title="Quick peek" aria-label="Quick peek #${escHtml(item.id)}"><i class="fa fa-eye"></i></button><button type="button" class="nf-q-card-peek-btn nf-q-card-snooze-btn" data-cardsnooze-gid="${escHtml(item.id)}" title="Snooze item" aria-label="Snooze #${escHtml(item.id)}"><i class="fa fa-clock"></i></button>${noteBadge}${!queuePageReorderMode && !isFirstOverall ? `<button type="button" class="nf-q-card-top-btn" data-top-gid="${escHtml(item.id)}" title="Move to top of queue"><i class="fa fa-arrow-up"></i> Top</button>` : ''}</div>
                 `;
 
                 fragment.appendChild(galleryDiv);
