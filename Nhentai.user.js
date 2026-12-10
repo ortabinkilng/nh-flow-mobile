@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      4.9.3 Mobile
+// @version      4.9.4 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -3215,6 +3215,9 @@
                 transform: translateY(105%); transition: transform .22s ease-out, opacity .18s ease;
             }
             .queue-panel.is-visible { transform: translateY(0); }
+            .nf-sheet-handle { position: relative; flex: none; width: 72px; height: 24px; margin: 0 auto; touch-action: none; cursor: grab; }
+            .nf-sheet-handle::after { content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 36px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.24); }
+            .queue-panel.is-dragging { transition: none !important; }
             .queue-list { flex: 1 1 auto; min-height: 0; max-height: none; touch-action: pan-y; }
             .queue-toggle-btn { align-self: flex-end; margin: 0 calc(10px + var(--nf-sar)) calc(10px + var(--nf-sab)) 0 !important; padding: 0; z-index: 161; }
 
@@ -5066,6 +5069,7 @@
 
         dock.innerHTML = `
             <div class="queue-panel">
+                <div class="nf-sheet-handle" aria-hidden="true"></div>
                 <div class="queue-header">
                     <div class="queue-header-actions">
                         <span class="queue-btn-action queue-edit-mode">Delete Mode</span>
@@ -5113,6 +5117,43 @@
 
         const toggle = dock.querySelector('.queue-toggle-btn');
         const panel = dock.querySelector('.queue-panel');
+        const sheetHandle = panel.querySelector('.nf-sheet-handle');
+        if (sheetHandle) {
+            let sheetDrag = null;
+            const sheetMaxH = () => Math.round(window.innerHeight - 8 - (parseFloat(getComputedStyle(panel).getPropertyValue('--nf-sat')) || 0));
+            const sheetDefaultH = () => Math.min(Math.round(window.innerHeight * 0.72), 620);
+            sheetHandle.addEventListener('pointerdown', (e) => {
+                const rect = panel.getBoundingClientRect();
+                sheetDrag = { y: e.clientY, h: rect.height, cur: rect.height, max: sheetMaxH(), def: sheetDefaultH() };
+                panel.classList.add('is-dragging');
+                try { sheetHandle.setPointerCapture(e.pointerId); } catch (_) {}
+                e.preventDefault();
+            });
+            sheetHandle.addEventListener('pointermove', (e) => {
+                if (!sheetDrag) return;
+                const nh = Math.max(170, Math.min(sheetDrag.max, Math.round(sheetDrag.h + (sheetDrag.y - e.clientY))));
+                sheetDrag.cur = nh;
+                panel.style.height = nh + 'px';
+                panel.style.maxHeight = nh + 'px';
+            });
+            const endSheetDrag = () => {
+                if (!sheetDrag) return;
+                const cur = sheetDrag.cur;
+                panel.classList.remove('is-dragging');
+                if (cur < sheetDrag.def * 0.55) {
+                    panel.style.height = ''; panel.style.maxHeight = '';
+                    toggle.click();
+                } else if (cur > sheetDrag.def + 40) {
+                    panel.style.height = sheetDrag.max + 'px';
+                    panel.style.maxHeight = sheetDrag.max + 'px';
+                } else {
+                    panel.style.height = ''; panel.style.maxHeight = '';
+                }
+                sheetDrag = null;
+            };
+            sheetHandle.addEventListener('pointerup', endSheetDrag);
+            sheetHandle.addEventListener('pointercancel', endSheetDrag);
+        }
         const list = dock.querySelector('.queue-list');
         const paginationContainer = dock.querySelector('.queue-dock-pagination');
 
@@ -18149,7 +18190,7 @@
                     <button type="button" class="nf-modal-close"><i class="fa fa-times"></i></button>
                 </div>
                 <div class="nf-modal-body">
-                    <div style="font-size:14px;font-weight:700;margin-bottom:8px;line-height:1.35;">${escHtml(title)}</div>
+                    <div style="font-size:14px;font-weight:700;margin-bottom:8px;line-height:1.35;">${escHtml(settings.cleanCardTitles && typeof nfCleanTitleText === 'function' ? nfCleanTitleText(title) : title)}</div>
                     ${coverUrl ? `<img src="${escHtml(safeUrl(coverUrl))}" alt="" loading="lazy" style="width:100%;max-height:150px;object-fit:cover;border-radius:8px;margin-bottom:10px;">` : ''}
                     ${rating ? `<div style="color:#f5c26b;font-size:13px;margin-bottom:6px;">${'★'.repeat(rating)}</div>` : ''}
                     ${note ? `<div style="font-size:12px;color:#b8bfd4;background:#1d1d26;padding:8px;border-radius:8px;margin-bottom:10px;">${escHtml(note)}</div>` : ''}
