@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      5.0.1 Mobile
+// @version      5.0.2 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -332,6 +332,7 @@
     const nfBrokenImageUrls = new Set();
     try {
         window.addEventListener('error', (e) => {
+            if (!settings.brokenImageReport) return;
             const t = e.target;
             if (t && t.tagName === 'IMG' && t.src && !t.dataset.nfBrokenReported) {
                 t.dataset.nfBrokenReported = '1';
@@ -363,7 +364,7 @@
             localStorage.setItem('nhentai_flow_settings', JSON.stringify(settings));
         } catch (e) { reportStorageError('settings', e); }
         applySettings();
-        try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); } catch (_) {}
+        try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); nfSyncReaderV5Badges(); } catch (_) {}
     }
 
     // ==========================================================================
@@ -2184,8 +2185,10 @@
         document.documentElement?.classList?.toggle('nf-ui-compact', settings.uiDensity === 'compact');
         document.documentElement?.classList?.toggle('nf-ui-large', settings.uiDensity === 'large');
         // v5: safe mode via ?nfSafeMode=1
-        if (/[?&]nfSafeMode=1/.test(location.search)) {
+        if (settings.safeModeBoot && /[?&]nfSafeMode=1/.test(location.search)) {
             document.documentElement?.classList?.add('nf-safe-mode');
+        } else {
+            document.documentElement?.classList?.remove('nf-safe-mode');
         }
         if (!settings.readerWebglSharpen && !settings.readerAutoCrop) {
             document.querySelectorAll('.nf-gl-view').forEach(v => v.remove());
@@ -5720,6 +5723,7 @@
     function nfWeightedQueuePick(list) {
         const pool = Array.isArray(list) ? list.filter(Boolean) : [];
         if (!pool.length) return null;
+        if (!settings.queuePickWeighted) return pool[Math.floor(Math.random() * pool.length)];
         const weights = pool.map(it => {
             const st = getQueueItemStatus(it);
             return st === 'unread' ? 3 : (st === 'completed' ? 1 : 2);
@@ -9756,6 +9760,27 @@
                 el.style.height = '';
             }
         });
+        let ind = document.getElementById('nf-orient-indicator');
+        if (isReader && settings.enableOrientationIndicator && (o.rot || o.flip)) {
+            if (!ind) {
+                ind = document.createElement('button');
+                ind.id = 'nf-orient-indicator';
+                ind.type = 'button';
+                ind.title = 'Tap to reset rotation/flip';
+                ind.onclick = () => {
+                    nfSetGalleryOrient(cur, 0, false);
+                    nfApplyGalleryOrientation(cur);
+                    showToast('Orientation reset');
+                };
+                document.body.appendChild(ind);
+            }
+            const parts = [];
+            if (o.rot) parts.push(`${o.rot}°`);
+            if (o.flip) parts.push('⇄');
+            ind.textContent = `${parts.join(' ')} ×`;
+        } else if (ind) {
+            ind.remove();
+        }
     }
 
     function nfSetupReaderAutoHide() {
@@ -10087,7 +10112,7 @@
                             triggerReaderStep(dir);
                             holdSpeedInterval = setInterval(() => triggerReaderStep(dir), 320);
                         }, 450);
-                    } else if ((settings.readerMagnifierLoupe || settings.enableReaderLoupe) && ratio >= zone && ratio <= (1 - zone)) {
+                    } else if (settings.enableReaderLoupe && ratio >= zone && ratio <= (1 - zone)) {
                         loupeTimer = setTimeout(() => {
                             const targetImg = imageContainer.querySelector('img:not(.nf-long-strip-img):not(.nf-spread-companion)');
                             if (!targetImg || !targetImg.src) return;
@@ -10819,6 +10844,23 @@
         `;
 
         nfSyncLastPageRatingBar(prompt, gid);
+        if (settings.enableRichEndCard) {
+            const richRow = document.createElement('div');
+            richRow.className = 'nf-rep-actions';
+            richRow.style.marginTop = '8px';
+            const inQ = readingQueue.some(it => String(it.id) === String(gid));
+            richRow.innerHTML = `<button type="button" class="nf-rep-btn nf-rep-mark-fin"><i class="fa fa-check-circle"></i> Mark Finished</button>` +
+                (inQ ? `<button type="button" class="nf-rep-btn nf-rep-rm-q"><i class="fa fa-trash-alt"></i> Remove from Queue</button>` : '');
+            richRow.querySelector('.nf-rep-mark-fin')?.addEventListener('click', () => {
+                if (typeof setReadingStatus === 'function') setReadingStatus(gid, 'finished');
+                showToast('Marked as finished');
+            });
+            richRow.querySelector('.nf-rep-rm-q')?.addEventListener('click', (e) => {
+                if (typeof nfRemoveQueueItems === 'function') nfRemoveQueueItems([gid], 'Removed from queue');
+                e.currentTarget.remove();
+            });
+            prompt.appendChild(richRow);
+        }
         const curMeta = metaCache.get(gid) || metaStoreGet(gid);
         const curArtist = curMeta?.tags?.find(t => t.type === 'artist')?.name?.toLowerCase() || '';
         if (curArtist && readingQueue.length > 0) {
@@ -13369,6 +13411,46 @@
         document.body.appendChild(bar);
     }
 
+    function nfSyncReaderV5Badges() {
+        const rm = isReader ? window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/) : null;
+        const gid = rm ? rm[1] : '';
+        const pg = rm ? (parseInt(rm[2], 10) || 1) : 0;
+
+        let wm = document.getElementById('nf-shot-watermark');
+        if (isReader && settings.enableReaderScreenshotWatermark && gid) {
+            if (!wm) {
+                wm = document.createElement('div');
+                wm.id = 'nf-shot-watermark';
+                document.body.appendChild(wm);
+            }
+            wm.textContent = `#${gid} · p.${pg}`;
+        } else if (wm) {
+            wm.remove();
+        }
+
+        let pf = document.getElementById('nf-prefetch-pill');
+        if (isReader && settings.enablePrefetchPill) {
+            const budget = Math.max(1, numSetting('readerPreloadCount') || 3);
+            const pct = Math.min(100, Math.round((budget / 10) * 100));
+            if (!pf) {
+                pf = document.createElement('div');
+                pf.id = 'nf-prefetch-pill';
+                document.body.appendChild(pf);
+            }
+            pf.innerHTML = `<span>Preload ${budget}</span><span class="nf-pf-bar"><i style="width:${pct}%"></i></span>`;
+        } else if (pf) {
+            pf.remove();
+        }
+
+        if (isReader && settings.readerHapticsOnTurn && gid) {
+            const pk = `${gid}:${pg}`;
+            if (window.__nfLastHapticPageKey && window.__nfLastHapticPageKey !== pk) {
+                if (typeof nfHaptic === 'function') nfHaptic(10);
+            }
+            window.__nfLastHapticPageKey = pk;
+        }
+    }
+
     async function openReadingPacksModal() {
         let saved = {};
         try { (await nfIdbListGalleries()).forEach(r => { saved[String(r.id)] = r; }); } catch (_) {}
@@ -14579,7 +14661,11 @@
             { select: 'uiFont', name: 'UI font', desc: 'Dyslexia-friendly font for the whole Flow UI.', options: [['default', 'Default'], ['dyslexia', 'Dyslexia-Friendly']] },
             ['nfHighContrast', 'High contrast UI', 'Boost borders and text contrast across Flow controls on dark backgrounds.'],
             ['nfReduceMotion', 'Reduce motion', 'Disable Flow animations and transitions.'],
-            ['enableForYouRail', 'For You rail on home', 'Show a personalized tag-chip rail under Popular picks based on your history.']
+            ['enableForYouRail', 'For You rail on home', 'Show a personalized tag-chip rail under Popular picks based on your history.'],
+            { select: 'uiDensity', name: 'UI density', desc: 'Compact, comfy, or large density for the whole UI.', options: [['compact', 'Compact'], ['comfy', 'Comfy'], ['large', 'Large']] },
+            { text: 'uiAccentColor', name: 'Custom accent color', desc: 'Custom CSS accent color (e.g. #ff00ff) or empty for the theme default.', placeholder: '#ff00ff' },
+            { range: 'uiFontSizePct', name: 'UI font size', desc: 'Scale Flow UI text on modals, docks, and buttons.', fmt: v => `${v}%` },
+            ['colorBlindSafeColors', 'Color-blind-safe status colors', 'Use a distinct hue + letter palette for reading-status badges that works without color vision.']
         ]},
         { title: 'Gallery Page & Series', key: 'gallery', group: 'Browsing & Cards', icon: 'fa-palette', color: '#f43f5e', sub: 'Artist strip, chapter auto-linker, tag select', items: [
             ['showArtistWorksStrip', 'Gallery "More by This Artist" strip', 'Show a horizontal shelf of other works by the same artist on gallery pages.'],
@@ -14602,7 +14688,6 @@
             ['readerSwipeDownExit', 'Swipe down at top to exit reader', 'Swipe down from the top of a reader page to return to the gallery overview.'],
             { range: 'readerDoubleTapEdgeSkip', name: 'Double-tap edge skip (pages)', desc: 'Double-tap left/right edges in single-page mode to jump N pages total (0 = off).', fmt: v => v ? `${v} pages` : 'Off' },
             ['readerHoldSpeedScroll', 'Hold-to-flip & auto-scroll pause', 'Hold left/right edges to rapid-flip pages, or hold in Long-Strip auto-scroll to pause.'],
-            ['readerMagnifierLoupe', 'Magnifier Loupe (hold center)', 'Touch-and-hold the center of a reader page for a 2.5x zoom lens.'],
             ['readerDoubleTapTheater', 'Double-tap center for theater mode', 'Double-tap the center of a reader page on touch screens to toggle fullscreen/theater mode.'],
             ['readerDoubleTapZoom', 'Double-tap center for 2x zoom', 'Double-tap the center of a reader page to zoom 2x on your tap point.'],
             { select: 'readerDoubleTapCenter', name: 'Double-tap center action', desc: 'What double-tapping the page center does. Overrides the theater/zoom toggles above when set to Bookmark or Tags.', options: [['theater', 'Theater mode'], ['zoom', '2x Zoom'], ['bookmark', 'Toggle bookmark'], ['tags', 'Show gallery tags']] },
@@ -14616,7 +14701,15 @@
             { select: 'gesturePadUp', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Up', desc: 'Action for swiping up on the thumb pad.', options: [['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['prev', 'Previous Page'], ['next', 'Next Page'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
             { select: 'gesturePadDown', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Down', desc: 'Action for swiping down on the thumb pad.', options: [['bottom', 'Scroll to Bottom'], ['top', 'Scroll to Top'], ['prev', 'Previous Page'], ['next', 'Next Page'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
             { select: 'gesturePadLeft', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Left', desc: 'Action for swiping left on the thumb pad.', options: [['prev', 'Previous Page / Back'], ['next', 'Next Page'], ['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
-            { select: 'gesturePadRight', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Right', desc: 'Action for swiping right on the thumb pad.', options: [['next', 'Next Page'], ['prev', 'Previous Page / Back'], ['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] }
+            { select: 'gesturePadRight', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Right', desc: 'Action for swiping right on the thumb pad.', options: [['next', 'Next Page'], ['prev', 'Previous Page / Back'], ['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
+            ['readerResumeToast', 'Resume toast', 'On gallery open, show "Continue p.X/Y?" with one-tap resume.'],
+            { select: 'readerDoubleTapAction', name: 'Double-tap action', desc: 'What a double-tap on the reader page does.', options: [['zoom', 'Zoom'], ['theater', 'Theater mode'], ['favorite', 'Add favorite'], ['bookmark', 'Toggle bookmark'], ['none', 'Nothing']] },
+            ['enableReaderLoupe', 'Hold-to-zoom loupe', 'Show a loupe when you long-press the reader image.'],
+            { range: 'readerLoupeScale', name: 'Hold-to-zoom loupe scale', desc: 'Scale of the loupe shown on long-press of the reader image (2-5).', fmt: v => `x${v}` },
+            ['oneHandMode', 'One-hand reader toolbar', 'Show a thumb-reachable Prev / Menu / Next bar at the bottom of the reader.'],
+            ['hapticsMaster', 'Haptics master', 'Master on/off switch for all Flow vibration feedback (needs Mobile haptic vibration enabled).'],
+            ['readerHapticsOnTurn', 'Haptic pulse on page turn', 'Give a short vibration pulse when changing pages in the reader.'],
+            ['enableTapZoneEditor', 'Tap-zone editor tool', 'Add a Zones button in the reader menu with a live slider to adjust edge tap width.']
         ]},
         { title: 'Reader Display & Fit', key: 'rdisp', group: 'Reader', icon: 'fa-book-open', color: '#8b5cf6', sub: 'Fit mode, orientation profiles, AMOLED, brightness', items: [
             { select: 'readerFitMode', name: 'Reader image fit mode', desc: 'Control how reader images scale to your screen (shortcut: Z).', options: [
@@ -14650,7 +14743,16 @@
             { select: 'readerTransition', name: 'Page turn transition', desc: 'Animate page changes in the single-page reader.', options: [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide']] },
             ['readerAutoWarm', 'Auto warm filter at night', 'Apply warm sepia automatically while night dimming is active (only when no manual color filter is set).'],
             ['enableReaderIdleBlur', 'Idle privacy blur in reader', 'Blur the page image after 45s without touching the screen; any tap restores it.'],
-            ['enableReaderVolumeKeys', 'Volume keys turn pages', 'Use volume up/down to turn reader pages (where the browser exposes them).']
+            ['enableReaderVolumeKeys', 'Volume keys turn pages', 'Use volume up/down to turn reader pages (where the browser exposes them).'],
+            { range: 'readerAutoHideUiSec', name: 'Reader auto-hide UI (sec)', desc: 'Hide the reader top bar and tools drawer after this many seconds of inactivity (0 = off).', fmt: v => v ? `${v}s` : 'Off' },
+            { select: 'readerEndNextAction', name: 'End prompt next action', desc: 'What the final-page prompt does next.', options: [['queue', 'Open queue'], ['random', 'Random favorite'], ['stop', 'Stay on page']] },
+            { range: 'readerBgDimPct', name: 'Background dim', desc: 'Dim the area behind the reader image (0-80%).', fmt: v => `${v}%` },
+            ['enableNowReadingWidget', 'Now-reading widget', 'Floating pill on listing pages showing your current gallery and page, with one-tap resume.'],
+            ['readerRotateMemory', 'Remember rotation & flip per gallery', 'Save and automatically reapply image rotation and horizontal flip for each gallery.'],
+            ['enableReaderScreenshotWatermark', 'Reader corner watermark', 'Show a subtle #<id> · p.<page> badge in the bottom corner of the reader.'],
+            ['enablePrefetchPill', 'Prefetch budget pill', 'Show a compact reader pill displaying your active preload count.'],
+            ['enableOrientationIndicator', 'Orientation indicator', 'Show a rotation/flip badge when a page is rotated or flipped (tap to reset).'],
+            ['enableRichEndCard', 'Rich end card actions', 'Add Mark Finished and Remove from Queue buttons to the final-page card.']
         ]},
         { title: 'Long-Strip & Image Pro', key: 'rpro', group: 'Reader', icon: 'fa-magic', color: '#a855f7', sub: 'Long-strip, spread, GPU sharpen, auto-crop, OCR', items: [
             ['readerLongStrip', 'Vertical Long-Strip mode', 'Stack remaining pages vertically inside the reader so you can scroll straight through.'],
@@ -14693,7 +14795,24 @@
             { range: 'quietEndHour', depends: 'quietHoursEnabled', name: 'Quiet hours end', desc: '24h hour when automations resume.', fmt: v => `${v}:00` },
             ['enableLeftHandDock', 'Left-handed queue dock', 'Move the queue dock (and default gesture pad position) to the left side of the screen.'],
             { select: 'queueDockDensity', name: 'Queue dock layout', desc: 'List rows or a compact cover grid in the queue dock panel.', options: [['list', 'List'], ['grid', 'Grid']] },
-            { select: 'uiTextScale', name: 'Dock & list text size', desc: 'Text size for the queue dock, history, bookmarks, and modals.', options: [['s', 'Small'], ['m', 'Normal'], ['l', 'Large']] }
+            { select: 'uiTextScale', name: 'Dock & list text size', desc: 'Text size for the queue dock, history, bookmarks, and modals.', options: [['s', 'Small'], ['m', 'Normal'], ['l', 'Large']] },
+            ['queueUndoEnabled', 'Queue undo snackbar', 'Offer an Undo action for queue removals.'],
+            ['queueAutoArchiveFinished', 'Auto-archive finished queue items', 'Move completed queue items into the Archive folder.'],
+            ['queueHealthScore', 'Queue health score', 'Show a 0-100 health score badge on the Queue Doctor button and modal.'],
+            { text: 'queueSnoozePresets', name: 'Snooze presets (days)', desc: 'Comma-separated day counts the snooze button cycles through.', placeholder: '1,7,30' },
+            ['queueBulkSelect', 'Bulk select mode', 'Add a Bulk button to the queue dock to select and act on many items at once.'],
+            ['queueFolderStyles', 'Folder colors & icons', 'Let each queue folder have its own color and emoji shown on pills and in the filter list.'],
+            ['queueDedupeWizard', 'Dedupe wizard', 'Add a guided step-by-step duplicate resolver to the Queue Doctor.'],
+            ['enableSmartLanes', 'Smart lanes in queue', 'Add a one-tap status lane strip (All / Reading / Paused / Finished) to the queue dock.'],
+            ['enableCustomTags', 'Custom tags', 'Add your own tags to galleries in the Private Note panel.'],
+            ['enableReadingStatus', 'Reading status', 'Set a personal status (reading, paused, finished, dropped) on galleries.'],
+            ['enableNotesSearch', 'Notes search', 'Add a Search Notes button to the Stats modal footer.'],
+            ['enableCollectionSnapshots', 'Collection snapshots', 'Save and restore named snapshots of ratings, tags, status, notes, and queue.'],
+            { range: 'readingPageGoal', name: 'Daily page goal', desc: 'Target pages reached per day (0 = off).', fmt: v => v ? `${v}p` : 'Off' },
+            ['enableOfflinePacks', 'Reading packs', 'Add a Reading Packs panel showing queued galleries with their offline save state.'],
+            ['autoRemoveCompletedQueue', 'Auto-remove completed queue items', 'Automatically remove a gallery from your reading queue once you reach the final page.'],
+            ['enableContinueShelf', 'Continue reading shelf', 'Show a horizontal Continue Reading shelf of in-progress galleries on listing pages.'],
+            ['queuePickWeighted', 'Pick for me (weighted)', 'Prefer unread/in-progress items when picking a random gallery from your queue.']
         ]},
         { title: 'Search & Blacklist', key: 'filters', group: 'Queue, Search & Filters', icon: 'fa-filter', color: '#ef4444', sub: 'Saved search, quick-filter, page limits, blacklist', items: [
             ['enableSavedSearch', 'Saved searches', 'Keep favorite searches one click away under the search bar.'],
@@ -14712,7 +14831,8 @@
                 ['hide', 'Hide matching cards']
             ]},
             { toggle: 'blacklistPlaceholderReveal', depends: 'enableBlacklist', name: 'Show placeholder on hidden cards', desc: 'Replace hidden cards with a tap-to-reveal placeholder instead of collapsing the grid slot.' },
-            { custom: 'blacklistRules', depends: 'enableBlacklist', name: 'Blocked terms / tags', desc: 'Add rules with a type and term. One-tap block buttons on tags add rules automatically.' }
+            { custom: 'blacklistRules', depends: 'enableBlacklist', name: 'Blocked terms / tags', desc: 'Add rules with a type and term. One-tap block buttons on tags add rules automatically.' },
+            ['blacklistPlaceholderReveal', 'Tap to reveal hidden blacklisted cards', 'When hiding blacklisted cards, leave a placeholder you can tap to temporarily reveal them.']
         ]},
         { title: 'Privacy & Stealth', key: 'privacy', group: 'Privacy, Data & Power Tools', icon: 'fa-shield-alt', color: '#64748b', sub: 'Blur, auto-blur tags, stealth tab, PIN lock', items: [
             ['privacyBlur', 'Privacy thumbnail blur', 'Blur covers and thumbnails (cards, queue, history, gallery thumbs) until you hover or tap them.'],
@@ -14720,50 +14840,14 @@
             ['stealthTabMode', 'Stealth tab title & favicon', 'Mask the browser tab title and icon as Notes.'],
             { text: 'privacyPin', name: '4-digit Privacy PIN lock', desc: 'Optional 4-digit PIN required on load (leave empty to disable).', placeholder: 'e.g. 1234' },
             ['enableBackupReminder', 'Periodic backup reminder', 'Remind you every 14 days to export a Flow backup.'],
-            ['debugLogs', 'Debug logging', 'Log diagnostic details to the browser console for troubleshooting.']
-        ]},
-        { title: 'v5 Enhancements', key: 'v5', group: 'Reader, Queue & Global UI', icon: 'fa-bolt', color: '#8b5cf6', sub: 'Resume toast, auto-hide UI, loupe, double-tap picker, bg dim, rotate memory, undo, archive, pick-for-me, density, accent, safe mode, diagnostics', items: [
-            ['readerResumeToast', 'Resume toast', 'On gallery open, show "Continue p.X/Y?" with one-tap resume.'],
-            { range: 'readerAutoHideUiSec', name: 'Reader auto-hide UI (sec)', desc: 'Hide the reader top bar and tools drawer after this many seconds of inactivity (0 = off).', fmt: v => v ? `${v}s` : 'Off' },
-            { select: 'readerEndNextAction', name: 'End prompt next action', desc: 'What the final-page prompt does next.', options: [['queue', 'Open queue'], ['random', 'Random favorite'], ['stop', 'Stay on page']] },
-            { range: 'readerLoupeScale', name: 'Hold-to-zoom loupe scale', desc: 'Scale of the loupe shown on long-press of the reader image (2-5).', fmt: v => `x${v}` },
-            { select: 'readerDoubleTapAction', name: 'Double-tap action', desc: 'What a double-tap on the reader page does.', options: [['zoom', 'Zoom'], ['theater', 'Theater mode'], ['favorite', 'Add favorite'], ['bookmark', 'Toggle bookmark'], ['none', 'Nothing']] },
-            { range: 'readerBgDimPct', name: 'Background dim', desc: 'Dim the area behind the reader image (0-80%).', fmt: v => `${v}%` },
-            ['enableReaderScreenshotWatermark', 'Screenshot watermark', 'Watermark the current page when you screenshot it.'],
-            ['enableReaderLoupe', 'Hold-to-zoom loupe', 'Show a loupe when you long-press the reader image.'],
-            ['queueUndoEnabled', 'Queue undo snackbar', 'Offer an Undo action for queue removals.'],
-            ['queueAutoArchiveFinished', 'Auto-archive finished queue items', 'Move completed queue items into the Archive folder.'],
-            ['queuePickWeighted', 'Pick for me (weighted)', 'Add a "Pick for me" button to the queue dock that picks a weighted random item.'],
-            { select: 'uiDensity', name: 'UI density', desc: 'Compact, comfy, or large density for the whole UI.', options: [['compact', 'Compact'], ['comfy', 'Comfy'], ['large', 'Large']] },
-            { text: 'uiAccentColor', name: 'Accent color', desc: 'Custom CSS accent color (e.g. #ff00ff) or empty for the theme default.', placeholder: '#ff00ff' },
-            ['safeModeBoot', 'Safe mode boot', 'Disable all visual mods when the URL contains ?nfSafeMode=1.'],
-            ['brokenImageReport', 'Broken image report', 'Collect failed image URLs and show a report panel.'],
+            ['debugLogs', 'Debug logging', 'Log diagnostic details to the browser console for troubleshooting.'],
             ['diagnosticsExport', 'Diagnostics export', 'Add an Export Diagnostics button in the Settings modal (redacted JSON).'],
-            ['queueHealthScore', 'Queue health score', 'Show a 0-100 health score badge on the Queue Doctor button and modal.'],
-            { text: 'queueSnoozePresets', name: 'Snooze presets (days)', desc: 'Comma-separated day counts the snooze button cycles through.', placeholder: '1,7,30' },
-            ['queueBulkSelect', 'Bulk select mode', 'Add a Bulk button to the queue dock to select and act on many items at once.'],
-            ['queueFolderStyles', 'Folder colors & icons', 'Let each queue folder have its own color and emoji shown on pills and in the filter list.'],
-            ['queueDedupeWizard', 'Dedupe wizard', 'Add a guided step-by-step duplicate resolver to the Queue Doctor.'],
-            ['enableCustomTags', 'Custom tags', 'Add your own tags to galleries in the Private Note panel.'],
-            ['enableReadingStatus', 'Reading status', 'Set a personal status (reading, paused, finished, dropped) on galleries.'],
-            ['enableNotesSearch', 'Notes search', 'Add a Search Notes button to the Stats modal footer.'],
-            ['enableCollectionSnapshots', 'Collection snapshots', 'Save and restore named snapshots of ratings, tags, status, notes, and queue.'],
-            { range: 'readingPageGoal', name: 'Daily page goal', desc: 'Target pages reached per day (0 = off).', fmt: v => v ? `${v}p` : 'Off' },
-            ['hapticsMaster', 'Haptics master', 'Master on/off switch for all Flow vibration feedback (needs Mobile haptic vibration enabled).'],
-            ['colorBlindSafeColors', 'Color-blind-safe status colors', 'Use a distinct hue + letter palette for reading-status badges that works without color vision.'],
             ['enableConfigProfiles', 'Config profiles', 'Save, load, and delete named snapshots of all Flow settings from the Data & Power panel.'],
             { range: 'backupRotationCount', name: 'Backup rotation', desc: 'How many recent exports to keep in the rotation list (0 = off).', fmt: v => v ? `${v} backups` : 'Off' },
             { select: 'networkMode', name: 'Network mode', desc: 'Auto detects slow connections; Lite disables heavy fetches; Offline blocks remote metadata.', options: [['auto', 'Auto'], ['online', 'Full online'], ['lite', 'Lite (low data)'], ['offline', 'Offline-first']] },
-            ['enableNowReadingWidget', 'Now-reading widget', 'Floating pill on listing pages showing your current gallery and page, with one-tap resume.'],
-            { range: 'uiFontSizePct', name: 'UI font size', desc: 'Scale Flow UI text on modals, docks, and buttons.', fmt: v => `${v}%` },
-            ['oneHandMode', 'One-hand reader toolbar', 'Show a thumb-reachable Prev / Menu / Next bar at the bottom of the reader.'],
-            ['enableOfflinePacks', 'Reading packs', 'Add a Reading Packs panel showing queued galleries with their offline save state.'],
-            ['enableSmartLanes', 'Smart lanes in queue', 'Add a one-tap status lane strip (All / Reading / Paused / Finished) to the queue dock.'],
-            ['enableTapZoneEditor', 'Tap-zone editor', 'Add a Zones tool in the reader with a live preview to drag/slide the edge tap width.'],
-            ['enablePrefetchPill', 'Prefetch budget pill', 'Show a compact reader pill with the prefetch budget and how many pages are cached.'],
-            ['enableOrientationIndicator', 'Orientation indicator', 'Show a persistent rotate/flip indicator in the reader with tap-to-reset.'],
-            ['enableRichEndCard', 'Rich end card', 'Add rating, reading status and quick queue actions to the final-page card.'],
-            ['queueActionUndo', 'Undo more queue actions', 'Offer Undo for folder, snooze, pin and move-to-top changes.']
+            ['enableShakeHide', 'Shake to hide (privacy)', 'Shake your phone to quickly trigger privacy blur / stealth mode.'],
+            ['safeModeBoot', 'Safe mode URL (?nfSafeMode=1)', 'Allow disabling visual mods when ?nfSafeMode=1 is in the URL.'],
+            ['brokenImageReport', 'Broken image report', 'Collect failed image URLs and enable the Broken report tool in the reader.']
         ]}
     ];
 
@@ -14862,13 +14946,15 @@
                 });
                 settingsHtml += `</div>`;
             });
-            const others = Object.keys(DEFAULT_SETTINGS).filter(k => !known.has(k) && typeof DEFAULT_SETTINGS[k] === 'boolean');
+            const HIDDEN_SETTINGS = new Set(['queueActionUndo', 'readerMagnifierLoupe']);
+            const others = Object.keys(DEFAULT_SETTINGS).filter(k => !known.has(k) && !HIDDEN_SETTINGS.has(k) && typeof DEFAULT_SETTINGS[k] === 'boolean');
             if (others.length) {
-                settingsHtml += `<div class="nf-section-title">Other</div>`;
+                settingsHtml += `<div class="nf-set-section nf-set-hidden" data-sec="other"><div class="nf-section-title">Other</div>`;
                 others.forEach(key => {
                     const name = key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
                     settingsHtml += row(key, name, '');
                 });
+                settingsHtml += `</div>`;
             }
 
             const dataHtml = `
@@ -14904,7 +14990,7 @@
 
             catEntries.push({ title: 'Data, Offline & Power Tools', count: 18, key: 'data', group: 'Privacy, Data & Power Tools', icon: 'fa-database', color: '#06b6d4', sub: 'Offline library, reading packs, config profiles, backups' });
             const groupedCats = [];
-            const groupOrder = ['Browsing & Cards', 'Reader', 'Queue, Search & Filters', 'Privacy, Data & Power Tools', 'Reader, Queue & Global UI'];
+            const groupOrder = ['Browsing & Cards', 'Reader', 'Queue, Search & Filters', 'Privacy, Data & Power Tools'];
             groupOrder.forEach(gName => {
                 const list = catEntries.filter(c => c.group === gName);
                 if (!list.length) return;
@@ -18867,7 +18953,40 @@
                 nfApplyGalleryOrientation(rid);
                 showToast(o.flip ? 'Flip off' : 'Flipped');
             });
+            if (settings.enableTapZoneEditor) {
+                addTool('btn-reader-zones', 'fa-columns', 'Zones', () => {
+                    document.getElementById('nf-tapzones')?.remove();
+                    const host = document.createElement('div');
+                    host.id = 'nf-tapzones';
+                    const renderZones = (pct) => {
+                        host.innerHTML = `<div class="nf-tz" style="width:${pct}%;background:rgba(59,130,246,.22);">Prev ${pct}%</div><div class="nf-tz nf-tz-c" style="flex:1;">Center</div><div class="nf-tz" style="width:${pct}%;background:rgba(16,185,129,.22);">Next ${pct}%</div>`;
+                    };
+                    let curPct = numSetting('readerTapZonePct') || 32;
+                    renderZones(curPct);
+                    document.body.appendChild(host);
+                    const ov = document.createElement('div');
+                    ov.className = 'nf-modal-overlay active';
+                    ov.innerHTML = `<div class="nf-modal" role="dialog" aria-modal="true" style="max-width:340px;"><div class="nf-modal-header"><h2><i class="fa fa-columns"></i> Tap-Zone Editor</h2><button type="button" class="nf-modal-close"><i class="fa fa-times"></i></button></div><div class="nf-modal-body" style="display:flex;flex-direction:column;gap:12px;"><div style="display:flex;justify-content:space-between;font-size:13px;"><span>Edge width</span><strong class="nf-tze-val">${curPct}%</strong></div><input type="range" class="nf-tze-rng" min="20" max="45" step="2" value="${curPct}"><div style="display:flex;gap:8px;justify-content:flex-end;"><button type="button" class="nf-btn nf-tze-cancel">Cancel</button><button type="button" class="nf-btn nf-btn-primary nf-tze-save">Save</button></div></div></div>`;
+                    document.body.appendChild(ov);
+                    const cleanup = () => { host.remove(); ov.remove(); };
+                    ov.querySelector('.nf-modal-close').onclick = cleanup;
+                    ov.querySelector('.nf-tze-cancel').onclick = cleanup;
+                    ov.onclick = (e) => { if (e.target === ov) cleanup(); };
+                    ov.querySelector('.nf-tze-rng').oninput = (e) => {
+                        curPct = Number(e.target.value) || 32;
+                        ov.querySelector('.nf-tze-val').textContent = `${curPct}%`;
+                        renderZones(curPct);
+                    };
+                    ov.querySelector('.nf-tze-save').onclick = () => {
+                        settings.readerTapZonePct = curPct;
+                        saveSettings();
+                        cleanup();
+                        showToast(`Tap zones set to ${curPct}%`);
+                    };
+                });
+            }
             addTool('btn-reader-broken', 'fa-bug', 'Broken', () => {
+                if (!settings.brokenImageReport) { showToast('Broken image report is disabled'); return; }
                 const list = [...nfBrokenImageUrls];
                 if (!list.length) { showToast('No broken images recorded'); return; }
                 const msg = `Broken images (${list.length}):\n` + list.slice(0,50).join('\n');
@@ -21022,7 +21141,7 @@
     const startScript = () => {
         try { checkPage(); } catch (err) { console.error('[NHentai Flow] checkPage failed:', err); }
         try { nfStartImgWatchdog(); nfNotifySnoozedDue(); nfInitShakeHide(); nfMaybeShowWhatsNew(); nfInitBurgerDelegate(); } catch (_) {}
-        try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); } catch (_) {}
+        try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); nfSyncReaderV5Badges(); } catch (_) {}
         if (isReader) {
             const rm = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/);
             if (rm) {
@@ -21062,7 +21181,7 @@
     if (document.readyState !== 'complete') {
         window.addEventListener('load', () => {
             applySettings();
-            try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); } catch (_) {}
+            try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); nfSyncReaderV5Badges(); } catch (_) {}
             runRouteInit();
         }, { once: true });
     }
