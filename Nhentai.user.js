@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      5.0.0 Mobile
+// @version      5.0.1 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -502,14 +502,6 @@
             [...document.querySelectorAll('.nf-smart-lane')].forEach(el => el.classList.toggle('is-active', el.dataset.lane === l));
         });
     }
-    function rebuildQueueSet() {
-        rebuildQueueSetBase();
-        if (settings.enableSmartLanes) setQueueLanes(assignQueueLanes());
-    }
-    function getQueueFolder(id) {
-        const f = queueFoldersMap[String(id)];
-        return typeof f === 'string' ? f : '';
-    }
     function setQueueFolder(id, folder) {
         const sid = String(id || '');
         if (!sid) return;
@@ -581,12 +573,12 @@
                     <button type="button" class="nf-btn nf-btn-ghost nf-sp-reset">Reset</button>
                 </div>`;
             body.querySelector('.nf-sp-input')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') body.querySelector('.nf-sp-add')?.click(); });
-            body.querySelectorAll('.nf-sp-chip').forEach(c => c.onclick = () => {
+            body.querySelectorAll('.nf-sp-chip').forEach(c => { c.onclick = () => {
                 const next = days.filter((_, i) => i !== Number(c.dataset.i));
                 settings.queueSnoozePresets = next.join(',');
                 saveSettings();
                 render();
-            });
+            }; });
             body.querySelector('.nf-sp-add').onclick = () => {
                 const inp = body.querySelector('.nf-sp-input');
                 const n = Math.round(Number(inp?.value));
@@ -672,8 +664,11 @@
                 }).join('') || '<div style="color:#888;font-size:12px;">No folders yet.</div>'}`;
             body.querySelectorAll('.nf-fs-row').forEach(row => {
                 const f = row.dataset.folder;
-                row.querySelector('.nf-fs-save').onclick = () => {
-                    nfSetFolderStyle(f, row.querySelector('.nf-fs-color').value, row.querySelector('.nf-fs-icon').value);
+                const saveBtn = row.querySelector('.nf-fs-save');
+                if (saveBtn) saveBtn.onclick = () => {
+                    const colorEl = row.querySelector('.nf-fs-color');
+                    const iconEl = row.querySelector('.nf-fs-icon');
+                    nfSetFolderStyle(f, colorEl ? colorEl.value : '', iconEl ? iconEl.value : '');
                     showToast(`Styled folder: ${f}`);
                     const qList = document.querySelector('.queue-list');
                     if (qList) qList.dataset.pageKey = '';
@@ -2524,6 +2519,9 @@
 
     function rebuildQueueSet() {
         queuedIdSet = new Set(readingQueue.map(i => String(i.id)));
+        if (settings.enableSmartLanes && typeof setQueueLanes === 'function' && typeof assignQueueLanes === 'function') {
+            setQueueLanes(assignQueueLanes());
+        }
     }
 
     function checkPage() {
@@ -4877,7 +4875,7 @@
         return nfRemoveQueueItems(completedIds, 'Removed completed');
     }
 
-    function nfInitReaderPlus(gid, curPage) {
+    function nfInitReaderPlus() {
         const ic = document.querySelector(SEL.imageContainer);
         if (ic && !ic.dataset.nfPlusBound) {
             ic.dataset.nfPlusBound = '1';
@@ -5220,7 +5218,7 @@
                 <div style="text-align:center;font-size:11px;color:#777;margin-top:8px;">Drag the card: right = Top · left = Snooze · or use the buttons</div>
             </div></div>`;
         const cardEl = overlay.querySelector('.nf-deck-card');
-        const close = () => { overlay.remove(); if (isQueueView()) renderQueuePage(); else if (typeof renderQueuePanel === 'function') renderQueuePanel(); };
+        const close = () => { overlay.remove(); if (isQueueView()) renderQueuePage(); };
         overlay.querySelector('.nf-modal-close').onclick = close;
         overlay.onclick = (e) => { if (e.target === overlay) close(); };
         const cleanT = (t) => settings.cleanCardTitles && typeof nfCleanTitleText === 'function' ? nfCleanTitleText(t) : (t || '');
@@ -5364,7 +5362,7 @@
                     <button type="button" class="nf-btn nf-btn-ghost nf-dw-skip">Skip group</button>
                     <button type="button" class="nf-btn nf-btn-primary nf-dw-apply">Apply all choices</button>
                 </div>`;
-            body.querySelectorAll('.nf-dw-keep').forEach(b => b.onclick = () => { keep.set(gi, b.dataset.id); render(); });
+            body.querySelectorAll('.nf-dw-keep').forEach(b => { b.onclick = () => { keep.set(gi, b.dataset.id); render(); }; });
             body.querySelector('.nf-dw-prev').onclick = () => { if (gi > 0) { gi--; render(); } };
             body.querySelector('.nf-dw-next').onclick = () => { if (gi < groups.length - 1) { gi++; render(); } };
             body.querySelector('.nf-dw-skip').onclick = () => {
@@ -5532,7 +5530,6 @@
                 showToast(`Snooze cleared #${wb.dataset.wakeId}`);
                 close();
                 if (isQueueView()) renderQueuePage();
-                else if (typeof renderQueuePanel === 'function') renderQueuePanel();
             };
         });
         const archiveBtn = modal.querySelector('.nf-qdoc-archive');
@@ -5920,7 +5917,7 @@
                     if (typeof updateAllMarkers === 'function') updateAllMarkers();
                 }
             };
-            overlay.querySelector('#nf-hist-body').addEventListener('click', (e) => {
+            overlay.querySelector('#nf-hist-body')?.addEventListener('click', (e) => {
                 const peekBtn = e.target.closest('.nf-hist-peek-btn');
                 if (peekBtn) {
                     e.preventDefault();
@@ -6364,7 +6361,7 @@
                     try { localStorage.setItem(QUEUE_SNOOZE_KEY, JSON.stringify(m)); } catch (_) {}
                     showToast(`Snoozed ${ids.length} for ${d} day${d === 1 ? '' : 's'}`);
                 } else if (action === 'remove') {
-                    const n = nfRemoveQueueItems(bulkSelectedIds, 'Bulk removed');
+                    nfRemoveQueueItems(bulkSelectedIds, 'Bulk removed');
                     toggleBulkMode(false);
                     return;
                 }
@@ -12435,7 +12432,7 @@
                     const index = itemEl.dataset.index;
 
                     if (isDeleteMode) {
-                        const key = (type === 'sep' || type === 'grp') ? index.toString() : itemEl.querySelector('.ss-text').dataset.fullQuery;
+                        const key = (type === 'sep' || type === 'grp') ? index.toString() : (itemEl.querySelector('.ss-text')?.dataset.fullQuery || '');
                         if (pendingDeletes.has(key)) pendingDeletes.delete(key);
                         else pendingDeletes.add(key);
                         renderBar();
@@ -13559,7 +13556,7 @@
         const startOfTodayTs = new Date();
         startOfTodayTs.setHours(0, 0, 0, 0);
         let pagesToday = 0;
-        Object.entries(readProgressMap).forEach(([id, prog]) => {
+        Object.values(readProgressMap).forEach((prog) => {
             if (prog && Number(prog.ts) >= startOfTodayTs.getTime()) pagesToday += Math.min(prog.page || 1, (Number(prog.total) || prog.page || 1));
         });
         const todayMins = Math.max(0, Math.round((pagesToday * nfGetAvgSecPerPage()) / 60));
@@ -13892,7 +13889,8 @@
     }
     async function nfDecryptBackupText(blob, passphrase) {
         if (!String(blob).startsWith('NFENC1:')) throw new Error('Not an encrypted backup');
-        const obj = JSON.parse(String(blob).slice(7));
+        let obj;
+        try { obj = JSON.parse(String(blob).slice(7)); } catch (_) { throw new Error('Corrupted encrypted backup'); }
         const salt = new Uint8Array(nfB64DecodeBuf(obj.s));
         const iv = new Uint8Array(nfB64DecodeBuf(obj.i));
         const key = await nfCryptoKey(passphrase, salt);
@@ -14259,7 +14257,7 @@
             }
 
             if (has(data, 'queueSort') && typeof data.queueSort === 'string') {
-                const currentSort = localStorage.getItem('nhentai_queue_sort');
+                let currentSort = null; try { currentSort = localStorage.getItem('nhentai_queue_sort'); } catch (_) {}
                 if (!merge || !currentSort || !QUEUE_SORT_MODES.has(currentSort)) {
                     updates.set('nhentai_queue_sort', data.queueSort);
                 }
@@ -14503,7 +14501,7 @@
         if (nav && (nav.tagName === 'UL' || nav.classList.contains('menu'))) {
             const li = document.createElement('li');
             li.id = 'nf-settings-btn';
-            li.innerHTML = `<a href="javascript:void(0)"><i class="fa fa-cog"></i> Flow</a>`;
+            li.innerHTML = `<a href="#"><i class="fa fa-cog"></i> Flow</a>`;
             li.onclick = (e) => {
                 e.preventDefault();
                 openSettingsModal();
@@ -14906,7 +14904,7 @@
 
             catEntries.push({ title: 'Data, Offline & Power Tools', count: 18, key: 'data', group: 'Privacy, Data & Power Tools', icon: 'fa-database', color: '#06b6d4', sub: 'Offline library, reading packs, config profiles, backups' });
             const groupedCats = [];
-            const groupOrder = ['Browsing & Cards', 'Reader', 'Queue, Search & Filters', 'Privacy, Data & Power Tools'];
+            const groupOrder = ['Browsing & Cards', 'Reader', 'Queue, Search & Filters', 'Privacy, Data & Power Tools', 'Reader, Queue & Global UI'];
             groupOrder.forEach(gName => {
                 const list = catEntries.filter(c => c.group === gName);
                 if (!list.length) return;
@@ -15260,37 +15258,127 @@
                     showToast('Backup decrypted — import the downloaded file to restore');
                 } catch (_) { showToast('Decryption failed (wrong passphrase?)'); }
             };
-            overlay.querySelector('#nf-pw-setcode-copy').onclick = () => {
+            const encodeNfSettingsCode = (obj) => {
+                const json = JSON.stringify(obj);
+                if (typeof TextEncoder === 'function') {
+                    const bytes = new TextEncoder().encode(json);
+                    let bin = '';
+                    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                    return 'NF1:' + btoa(bin);
+                }
+                return 'NF1:' + btoa(unescape(encodeURIComponent(json)));
+            };
+            const decodeNfSettingsCode = (raw) => {
+                const cleaned = String(raw || '').trim();
+                if (!cleaned.startsWith('NF1:')) throw new Error('Missing NF1: prefix');
+                const b64 = cleaned.slice(4).replace(/\s+/g, '');
+                const bin = atob(b64);
+                let json = '';
+                if (typeof TextDecoder === 'function') {
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    json = new TextDecoder().decode(bytes);
+                } else {
+                    json = decodeURIComponent(escape(bin));
+                }
+                const parsed = JSON.parse(json);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid payload');
+                return parsed;
+            };
+            const applyParsedPresetToForm = (parsed) => {
+                const keys = Object.keys(DEFAULT_SETTINGS).filter(k => Object.prototype.hasOwnProperty.call(parsed, k));
+                let appliedCount = 0;
+                keys.forEach(k => {
+                    const el = overlay.querySelector(`#nf-set-${k}`);
+                    if (!el) return;
+                    if (el.type === 'checkbox') {
+                        el.checked = !!parsed[k];
+                        el.dispatchEvent(new Event('change', { bubbles: true }));
+                    } else {
+                        el.value = String(parsed[k] ?? '');
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                        el.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    appliedCount++;
+                });
+                return appliedCount;
+            };
+            const openNfCodeDialog = ({ title, value, readOnly, confirmLabel, onConfirm }) => {
+                const cOverlay = document.createElement('div');
+                cOverlay.className = 'nf-modal-overlay active';
+                cOverlay.innerHTML = `<div class="nf-modal" role="dialog" aria-modal="true" style="max-width:460px;">
+                    <div class="nf-modal-header"><h2><i class="fa fa-code"></i> ${escHtml(title)}</h2><button type="button" class="nf-modal-close"><i class="fa fa-times"></i></button></div>
+                    <div class="nf-modal-body" style="display:flex;flex-direction:column;gap:10px;">
+                        <textarea class="nf-setcode-ta" ${readOnly ? 'readonly' : ''} spellcheck="false" style="width:100%;min-height:130px;box-sizing:border-box;background:#141414;color:#eee;border:1px solid #383838;border-radius:8px;padding:10px;font-family:monospace;font-size:12px;word-break:break-all;" placeholder="Paste NF1:... code here"></textarea>
+                        <div style="display:flex;gap:8px;justify-content:flex-end;">
+                            <button type="button" class="nf-btn nf-setcode-cancel">Close</button>
+                            <button type="button" class="nf-btn nf-btn-primary nf-setcode-ok">${escHtml(confirmLabel)}</button>
+                        </div>
+                    </div>
+                </div>`;
+                document.body.appendChild(cOverlay);
+                const ta = cOverlay.querySelector('.nf-setcode-ta');
+                if (ta) { ta.value = value || ''; ta.focus(); if (readOnly) ta.select(); }
+                const closeDlg = () => cOverlay.remove();
+                cOverlay.querySelector('.nf-modal-close').onclick = closeDlg;
+                cOverlay.querySelector('.nf-setcode-cancel').onclick = closeDlg;
+                cOverlay.onclick = (e) => { if (e.target === cOverlay) closeDlg(); };
+                cOverlay.querySelector('.nf-setcode-ok').onclick = async () => {
+                    if (onConfirm) {
+                        const keepOpen = await onConfirm(ta ? ta.value : '', closeDlg);
+                        if (!keepOpen) closeDlg();
+                    } else {
+                        closeDlg();
+                    }
+                };
+            };
+            overlay.querySelector('#nf-pw-setcode-copy').onclick = async () => {
                 try {
-                    const code = 'NF1:' + btoa(unescape(encodeURIComponent(JSON.stringify(settings))));
-                    copyToClipboard(code);
-                    showToast('Settings preset code copied');
+                    const code = encodeNfSettingsCode(settings);
+                    const ok = await copyToClipboard(code);
+                    if (ok) {
+                        showToast('Settings preset code copied');
+                    } else {
+                        showToast('Copy manually from the box below');
+                        openNfCodeDialog({
+                            title: 'Copy Settings Code',
+                            value: code,
+                            readOnly: true,
+                            confirmLabel: 'Copy Again',
+                            onConfirm: async (val) => {
+                                const retryOk = await copyToClipboard(val);
+                                showToast(retryOk ? 'Settings preset code copied' : 'Select all and copy manually');
+                                return !retryOk;
+                            }
+                        });
+                    }
                 } catch (_) { showToast('Could not encode settings'); }
             };
             overlay.querySelector('#nf-pw-setcode-apply').onclick = () => {
-                const raw = window.prompt('Paste NF1:... settings preset code:', '');
-                if (!raw || !raw.trim().startsWith('NF1:')) return;
-                try {
-                    const parsed = JSON.parse(decodeURIComponent(escape(atob(raw.trim().slice(4)))));
-                    const syncDomControls = (keys) => {
-                        keys.forEach(k => {
-                            const el = overlay.querySelector(`#nf-set-${k}`);
-                            if (!el) return;
-                            if (el.type === 'checkbox') {
-                                el.checked = !!settings[k];
-                                el.dispatchEvent(new Event('change', { bubbles: true }));
-                            } else {
-                                el.value = String(settings[k] ?? '');
-                                el.dispatchEvent(new Event('input', { bubbles: true }));
-                                el.dispatchEvent(new Event('change', { bubbles: true }));
+                openNfCodeDialog({
+                    title: 'Apply Settings Code',
+                    value: '',
+                    readOnly: false,
+                    confirmLabel: 'Apply',
+                    onConfirm: (raw) => {
+                        const trimmed = String(raw || '').trim();
+                        if (!trimmed) { showToast('Paste an NF1:... settings code first'); return true; }
+                        if (!trimmed.startsWith('NF1:')) { showToast('Code must start with NF1:'); return true; }
+                        try {
+                            const parsed = decodeNfSettingsCode(trimmed);
+                            const count = applyParsedPresetToForm(parsed);
+                            if (count > 0) {
+                                showToast(`Applied ${count} settings — tap Save to keep`);
+                                return false;
                             }
-                        });
-                    };
-                    const changed = Object.keys(DEFAULT_SETTINGS).filter(k => k in parsed);
-                    changed.forEach(k => { settings[k] = parsed[k]; });
-                    syncDomControls(changed);
-                    showToast('Applied preset — tap Save to keep');
-                } catch (_) { showToast('Invalid settings code'); }
+                            showToast('No matching settings found in code');
+                            return true;
+                        } catch (_) {
+                            showToast('Invalid settings code');
+                            return true;
+                        }
+                    }
+                });
             };
             const qrScanBtn = overlay.querySelector('#nf-pw-qrcodescan');
             if (qrScanBtn) qrScanBtn.onclick = async () => {
@@ -15316,16 +15404,9 @@
                             if (val.trim().startsWith('NF1:')) {
                                 stopScan();
                                 try {
-                                    const parsed = JSON.parse(decodeURIComponent(escape(atob(val.trim().slice(4)))));
-                                    const changed = Object.keys(DEFAULT_SETTINGS).filter(k => k in parsed);
-                                    changed.forEach(k => { settings[k] = parsed[k]; });
-                                    changed.forEach(k => {
-                                        const el = overlay.querySelector(`#nf-set-${k}`);
-                                        if (!el) return;
-                                        if (el.type === 'checkbox') { el.checked = !!settings[k]; el.dispatchEvent(new Event('change', { bubbles: true })); }
-                                        else { el.value = String(settings[k] ?? ''); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
-                                    });
-                                    showToast('Applied preset — tap Save to keep');
+                                    const parsed = decodeNfSettingsCode(val);
+                                    const count = applyParsedPresetToForm(parsed);
+                                    showToast(count > 0 ? `Applied ${count} settings — tap Save to keep` : 'No matching settings found in code');
                                 } catch (_) { showToast('Invalid settings code'); }
                                 return;
                             }
@@ -15990,12 +16071,17 @@
                     lastRouteKey = location.pathname + location.search;
                 };
             }
-            pageHistory[fn] = function() {
-                const result = original.apply(this, arguments);
-                setTimeout(onRouteChanged, 0);
-                setTimeout(onRouteChanged, 120);
-                return result;
-            };
+            try {
+                const wrapped = function() {
+                    const result = original.apply(this, arguments);
+                    setTimeout(onRouteChanged, 0);
+                    setTimeout(onRouteChanged, 120);
+                    return result;
+                };
+                pageHistory[fn] = (typeof exportFunction === 'function' && pageHistory !== history && typeof unsafeWindow !== 'undefined')
+                    ? exportFunction(wrapped, unsafeWindow)
+                    : wrapped;
+            } catch (_) {}
         });
         window.addEventListener('popstate', () => { pendingScrollRestore = true; setTimeout(onRouteChanged, 0); });
         window.addEventListener('pageshow', (e) => { if (e.persisted) { pendingScrollRestore = true; restoreListingScrollIfAny(); } });
@@ -17690,14 +17776,13 @@
     function nfEnhanceCards() {
         const cards = document.querySelectorAll(`#content ${SEL.gallery}`);
         if (!cards.length) return;
-        const sig = `${window.location.pathname}${window.location.search}|${settings.cleanCardTitles?1:0}|${settings.showCodeCopyPill?1:0}|${settings.showLanguageFlag?1:0}|${settings.autoBlurTags||''}|${settings.detectDuplicateCards?1:0}|${settings.markDuplicateCards?1:0}|${settings.showReadTimeBadge?1:0}|${settings.showReadTimeEstimate?1:0}|${settings.showTagAffinityBadge?1:0}`;
+        const sig = `${window.location.pathname}${window.location.search}|${settings.cleanCardTitles?1:0}|${settings.showCodeCopyPill?1:0}|${settings.autoBlurTags||''}|${settings.detectDuplicateCards?1:0}|${settings.showReadTimeEstimate?1:0}|${settings.showTagAffinityBadge?1:0}`;
         if (sig !== nfEnhancedSig) {
             nfEnhancedSig = sig;
             nfEnhancedCardSet = new WeakSet();
             nfEnhancedDupSeen.clear();
         }
         const blurList = String(settings.autoBlurTags || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-        const dupSeen = nfEnhancedDupSeen;
         cards.forEach(card => {
             if (nfEnhancedCardSet.has(card)) return;
             nfEnhancedCardSet.add(card);
@@ -19194,6 +19279,7 @@
                         headers: Object.assign({ 'Content-Type': 'application/json' }, settings.translateApiKey ? { Authorization: `Bearer ${settings.translateApiKey}` } : {}),
                         body: JSON.stringify({ q: text, imageDataUrl: cropDataUrl || undefined, source: 'auto', target: settings.translateTargetLang || 'en', format: 'text' })
                     });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
                     const data = await res.json();
                     result = data.translatedText || data.choices?.[0]?.message?.content || result;
                 } catch (_) { showToast('Translation API request failed'); }
@@ -20173,7 +20259,11 @@
         } catch (_) { return src; }
     }
     function nfStartImgWatchdog() {
-        if (nfWatchTimer || !settings.enableImgWatchdog) return;
+        if (!settings.enableImgWatchdog) {
+            if (nfWatchTimer) { clearInterval(nfWatchTimer); nfWatchTimer = null; }
+            return;
+        }
+        if (nfWatchTimer) return;
         nfWatchTimer = setInterval(() => {
             try {
                 if (document.hidden) return;
