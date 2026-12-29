@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      5.0.0 Mobile
+// @version      5.0.5 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -332,6 +332,7 @@
     const nfBrokenImageUrls = new Set();
     try {
         window.addEventListener('error', (e) => {
+            if (!settings.brokenImageReport) return;
             const t = e.target;
             if (t && t.tagName === 'IMG' && t.src && !t.dataset.nfBrokenReported) {
                 t.dataset.nfBrokenReported = '1';
@@ -363,7 +364,7 @@
             localStorage.setItem('nhentai_flow_settings', JSON.stringify(settings));
         } catch (e) { reportStorageError('settings', e); }
         applySettings();
-        try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); } catch (_) {}
+        try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); nfSyncReaderV5Badges(); } catch (_) {}
     }
 
     // ==========================================================================
@@ -444,16 +445,22 @@
     const GALLERY_ORIENT_KEY = 'nhentai_flow_gallery_orient_v1';
     let galleryOrientMap = readJSON(GALLERY_ORIENT_KEY, {});
     if (!galleryOrientMap || typeof galleryOrientMap !== 'object' || Array.isArray(galleryOrientMap)) galleryOrientMap = {};
+    const nfSessionOrientMap = new Map();
     function nfGetGalleryOrient(gid) {
-        const o = galleryOrientMap[String(gid || '')];
-        if (!o || typeof o !== 'object') return { rot: 0, flip: 0 };
+        const sid = String(gid || '');
+        const o = settings.readerRotateMemory ? (galleryOrientMap[sid] || nfSessionOrientMap.get(sid)) : nfSessionOrientMap.get(sid);
+        if (!o || typeof o !== 'object') return { rot: 0, flip: false };
         return { rot: Number.isFinite(o.rot) ? o.rot : 0, flip: !!o.flip };
     }
     function nfSetGalleryOrient(gid, rot, flip) {
         const sid = String(gid || '');
         if (!sid) return;
-        galleryOrientMap[sid] = { rot: Number.isFinite(rot) ? rot : 0, flip: !!flip };
-        try { localStorage.setItem(GALLERY_ORIENT_KEY, JSON.stringify(galleryOrientMap)); } catch (e) {}
+        const val = { rot: Number.isFinite(rot) ? rot : 0, flip: !!flip };
+        nfSessionOrientMap.set(sid, val);
+        if (settings.readerRotateMemory) {
+            galleryOrientMap[sid] = val;
+            try { localStorage.setItem(GALLERY_ORIENT_KEY, JSON.stringify(galleryOrientMap)); } catch (e) {}
+        }
     }
     let pageBookmarksList = readList(PAGE_BOOKMARKS_KEY);
 
@@ -501,14 +508,6 @@
         Object.values(lanes).forEach(l => {
             [...document.querySelectorAll('.nf-smart-lane')].forEach(el => el.classList.toggle('is-active', el.dataset.lane === l));
         });
-    }
-    function rebuildQueueSet() {
-        rebuildQueueSetBase();
-        if (settings.enableSmartLanes) setQueueLanes(assignQueueLanes());
-    }
-    function getQueueFolder(id) {
-        const f = queueFoldersMap[String(id)];
-        return typeof f === 'string' ? f : '';
     }
     function setQueueFolder(id, folder) {
         const sid = String(id || '');
@@ -581,12 +580,12 @@
                     <button type="button" class="nf-btn nf-btn-ghost nf-sp-reset">Reset</button>
                 </div>`;
             body.querySelector('.nf-sp-input')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') body.querySelector('.nf-sp-add')?.click(); });
-            body.querySelectorAll('.nf-sp-chip').forEach(c => c.onclick = () => {
+            body.querySelectorAll('.nf-sp-chip').forEach(c => { c.onclick = () => {
                 const next = days.filter((_, i) => i !== Number(c.dataset.i));
                 settings.queueSnoozePresets = next.join(',');
                 saveSettings();
                 render();
-            });
+            }; });
             body.querySelector('.nf-sp-add').onclick = () => {
                 const inp = body.querySelector('.nf-sp-input');
                 const n = Math.round(Number(inp?.value));
@@ -672,8 +671,11 @@
                 }).join('') || '<div style="color:#888;font-size:12px;">No folders yet.</div>'}`;
             body.querySelectorAll('.nf-fs-row').forEach(row => {
                 const f = row.dataset.folder;
-                row.querySelector('.nf-fs-save').onclick = () => {
-                    nfSetFolderStyle(f, row.querySelector('.nf-fs-color').value, row.querySelector('.nf-fs-icon').value);
+                const saveBtn = row.querySelector('.nf-fs-save');
+                if (saveBtn) saveBtn.onclick = () => {
+                    const colorEl = row.querySelector('.nf-fs-color');
+                    const iconEl = row.querySelector('.nf-fs-icon');
+                    nfSetFolderStyle(f, colorEl ? colorEl.value : '', iconEl ? iconEl.value : '');
                     showToast(`Styled folder: ${f}`);
                     const qList = document.querySelector('.queue-list');
                     if (qList) qList.dataset.pageKey = '';
@@ -2189,8 +2191,10 @@
         document.documentElement?.classList?.toggle('nf-ui-compact', settings.uiDensity === 'compact');
         document.documentElement?.classList?.toggle('nf-ui-large', settings.uiDensity === 'large');
         // v5: safe mode via ?nfSafeMode=1
-        if (/[?&]nfSafeMode=1/.test(location.search)) {
+        if (settings.safeModeBoot && /[?&]nfSafeMode=1/.test(location.search)) {
             document.documentElement?.classList?.add('nf-safe-mode');
+        } else {
+            document.documentElement?.classList?.remove('nf-safe-mode');
         }
         if (!settings.readerWebglSharpen && !settings.readerAutoCrop) {
             document.querySelectorAll('.nf-gl-view').forEach(v => v.remove());
@@ -2524,6 +2528,9 @@
 
     function rebuildQueueSet() {
         queuedIdSet = new Set(readingQueue.map(i => String(i.id)));
+        if (settings.enableSmartLanes && typeof setQueueLanes === 'function' && typeof assignQueueLanes === 'function') {
+            setQueueLanes(assignQueueLanes());
+        }
     }
 
     function checkPage() {
@@ -4877,7 +4884,7 @@
         return nfRemoveQueueItems(completedIds, 'Removed completed');
     }
 
-    function nfInitReaderPlus(gid, curPage) {
+    function nfInitReaderPlus() {
         const ic = document.querySelector(SEL.imageContainer);
         if (ic && !ic.dataset.nfPlusBound) {
             ic.dataset.nfPlusBound = '1';
@@ -5220,7 +5227,7 @@
                 <div style="text-align:center;font-size:11px;color:#777;margin-top:8px;">Drag the card: right = Top · left = Snooze · or use the buttons</div>
             </div></div>`;
         const cardEl = overlay.querySelector('.nf-deck-card');
-        const close = () => { overlay.remove(); if (isQueueView()) renderQueuePage(); else if (typeof renderQueuePanel === 'function') renderQueuePanel(); };
+        const close = () => { overlay.remove(); if (isQueueView()) renderQueuePage(); };
         overlay.querySelector('.nf-modal-close').onclick = close;
         overlay.onclick = (e) => { if (e.target === overlay) close(); };
         const cleanT = (t) => settings.cleanCardTitles && typeof nfCleanTitleText === 'function' ? nfCleanTitleText(t) : (t || '');
@@ -5364,7 +5371,7 @@
                     <button type="button" class="nf-btn nf-btn-ghost nf-dw-skip">Skip group</button>
                     <button type="button" class="nf-btn nf-btn-primary nf-dw-apply">Apply all choices</button>
                 </div>`;
-            body.querySelectorAll('.nf-dw-keep').forEach(b => b.onclick = () => { keep.set(gi, b.dataset.id); render(); });
+            body.querySelectorAll('.nf-dw-keep').forEach(b => { b.onclick = () => { keep.set(gi, b.dataset.id); render(); }; });
             body.querySelector('.nf-dw-prev').onclick = () => { if (gi > 0) { gi--; render(); } };
             body.querySelector('.nf-dw-next').onclick = () => { if (gi < groups.length - 1) { gi++; render(); } };
             body.querySelector('.nf-dw-skip').onclick = () => {
@@ -5532,7 +5539,6 @@
                 showToast(`Snooze cleared #${wb.dataset.wakeId}`);
                 close();
                 if (isQueueView()) renderQueuePage();
-                else if (typeof renderQueuePanel === 'function') renderQueuePanel();
             };
         });
         const archiveBtn = modal.querySelector('.nf-qdoc-archive');
@@ -5723,6 +5729,7 @@
     function nfWeightedQueuePick(list) {
         const pool = Array.isArray(list) ? list.filter(Boolean) : [];
         if (!pool.length) return null;
+        if (!settings.queuePickWeighted) return pool[Math.floor(Math.random() * pool.length)];
         const weights = pool.map(it => {
             const st = getQueueItemStatus(it);
             return st === 'unread' ? 3 : (st === 'completed' ? 1 : 2);
@@ -5920,7 +5927,7 @@
                     if (typeof updateAllMarkers === 'function') updateAllMarkers();
                 }
             };
-            overlay.querySelector('#nf-hist-body').addEventListener('click', (e) => {
+            overlay.querySelector('#nf-hist-body')?.addEventListener('click', (e) => {
                 const peekBtn = e.target.closest('.nf-hist-peek-btn');
                 if (peekBtn) {
                     e.preventDefault();
@@ -6364,7 +6371,7 @@
                     try { localStorage.setItem(QUEUE_SNOOZE_KEY, JSON.stringify(m)); } catch (_) {}
                     showToast(`Snoozed ${ids.length} for ${d} day${d === 1 ? '' : 's'}`);
                 } else if (action === 'remove') {
-                    const n = nfRemoveQueueItems(bulkSelectedIds, 'Bulk removed');
+                    nfRemoveQueueItems(bulkSelectedIds, 'Bulk removed');
                     toggleBulkMode(false);
                     return;
                 }
@@ -8463,12 +8470,23 @@
         gallery.removeAttribute('data-observed');
         gallery.removeAttribute('data-init');
         gallery.removeAttribute('data-bl-checked');
+        delete gallery.dataset.nfOrigIdx;
         gallery.classList.remove('nf-blacklisted-dim', 'nf-blacklisted-hide', 'nf-blacklisted-placeholder', 'nf-bl-revealed', 'nf-gf-hidden');
-        gallery.querySelectorAll('.reading-marker, .inline-preview-ui, .nf-page-count, .nf-resume-badge, .nf-bl-placeholder').forEach(m => m.remove());
+        gallery.querySelectorAll('.reading-marker, .inline-preview-ui, .nf-page-count, .nf-resume-badge, .nf-bl-placeholder, .nf-code-pill, .nf-readtime-pill, .nf-affinity-pill, .nf-dup-pill, .nf-series-card-pill, .nf-card-peek-btn, .nf-bl-reason').forEach(m => m.remove());
+        const cap = gallery.querySelector(SEL.caption);
+        if (cap) {
+            delete cap.dataset.nfOrigCap;
+            delete cap.dataset.nfOrigCapGid;
+        }
         const img = gallery.querySelector(SEL.coverImage);
         if (img) {
             img.removeAttribute('data-original-src');
             img.style.aspectRatio = '';
+            delete img.dataset.nfCoverQ;
+            if (img.dataset.nfAutoBlurred === '1') {
+                img.style.filter = '';
+                delete img.dataset.nfAutoBlurred;
+            }
         }
     }
 
@@ -9717,27 +9735,36 @@
     }
 
     function nfEnsureReaderBgDim() {
-        if (!settings.readerBgDimPct || !(settings.readerBgDimPct > 0)) return;
-        if (!isReader) return;
-        if (document.getElementById('nf-reader-bgdim')) return;
+        const existing = document.getElementById('nf-reader-bgdim');
+        if (!isReader || !settings.readerBgDimPct || !(settings.readerBgDimPct > 0)) {
+            if (existing) existing.remove();
+            return;
+        }
+        const bg = 'rgba(0,0,0,' + (Math.max(0, Math.min(1, settings.readerBgDimPct / 100))) + ')';
+        if (existing) {
+            if (existing.style.background !== bg) existing.style.background = bg;
+            return;
+        }
         const ic = document.querySelector(SEL.imageContainer);
         if (!ic || !ic.parentNode) return;
         const d = document.createElement('div');
         d.id = 'nf-reader-bgdim';
         d.className = 'nf-reader-bgdim';
-        d.style.background = 'rgba(0,0,0,' + (Math.max(0, Math.min(1, settings.readerBgDimPct / 100))) + ')';
+        d.style.background = bg;
         ic.appendChild(d);
     }
 
     function nfApplyGalleryOrientation(gid) {
-        if (!settings.readerRotateMemory) return;
         const ic = document.querySelector(SEL.imageContainer);
         if (!ic) return;
         ic.style.transform = '';
-        const cur = gid || (window.location.pathname.match(/^\/g\/(\d+)/) || [])[1] || '';
+        const cur = String(gid || (window.location.pathname.match(/^\/g\/(\d+)/) || [])[1] || '');
         if (!ic.dataset.nfOrientBound) {
             ic.dataset.nfOrientBound = '1';
-            ic.addEventListener('load', () => nfApplyGalleryOrientation(cur), true);
+            ic.addEventListener('load', () => {
+                const liveGid = (window.location.pathname.match(/^\/g\/(\d+)/) || [])[1] || '';
+                nfApplyGalleryOrientation(liveGid);
+            }, true);
         }
         const o = nfGetGalleryOrient(cur);
         let tf = '';
@@ -9759,6 +9786,28 @@
                 el.style.height = '';
             }
         });
+        let ind = document.getElementById('nf-orient-indicator');
+        if (isReader && settings.enableOrientationIndicator && (o.rot || o.flip)) {
+            if (!ind) {
+                ind = document.createElement('button');
+                ind.id = 'nf-orient-indicator';
+                ind.type = 'button';
+                ind.title = 'Tap to reset rotation/flip';
+                ind.onclick = () => {
+                    const liveGid = (window.location.pathname.match(/^\/g\/(\d+)/) || [])[1] || '';
+                    nfSetGalleryOrient(liveGid, 0, false);
+                    nfApplyGalleryOrientation(liveGid);
+                    showToast('Orientation reset');
+                };
+                document.body.appendChild(ind);
+            }
+            const parts = [];
+            if (o.rot) parts.push(`${o.rot}°`);
+            if (o.flip) parts.push('⇄');
+            ind.textContent = `${parts.join(' ')} ×`;
+        } else if (ind) {
+            ind.remove();
+        }
     }
 
     function nfSetupReaderAutoHide() {
@@ -9871,23 +9920,25 @@
                     const useGpuView = !!(settings.readerWebglSharpen || settings.readerAutoCrop);
                     delete mainImg.dataset.nfGpuProcessed;
                     delete mainImg.dataset.nfRetried;
+                    delete mainImg.dataset.nfWatchDone;
+                    delete mainImg.dataset.nfWatchSince;
+                    delete mainImg.dataset.nfWatchTries;
                     imageContainer.querySelectorAll('.nf-img-retry-btn, .nf-split-bar').forEach(el => el.remove());
                     const splitWrap = mainImg.closest('.nf-split-wrap');
                     if (splitWrap && splitWrap.parentNode) {
                         splitWrap.parentNode.insertBefore(mainImg, splitWrap);
                         splitWrap.remove();
                     }
-                    if (!useGpuView) {
-                        imageContainer.querySelectorAll('.nf-gl-view').forEach(el => el.remove());
-                        mainImg.style.display = '';
-                    } else if (imageContainer.querySelector('.nf-gl-view')) {
-                        mainImg.style.display = 'none';
-                    }
                     mainImg.classList.remove('nf-split-left', 'nf-split-right');
                     mainImg.src = nextImgSrc;
                     if (useGpuView && typeof nfBlitCachedGlSync === 'function' && nfBlitCachedGlSync(mainImg, nextImgSrc)) {
                         mainImg.dataset.nfGpuProcessed = '1';
+                    } else {
+                        // Never leave the previous page's WebGL/auto-crop canvas visible while the new page loads
+                        imageContainer.querySelectorAll('.nf-gl-view').forEach(el => el.remove());
+                        mainImg.style.display = '';
                     }
+                    try { nfApplyGalleryOrientation(gid); } catch (_) {}
                     const nextUrl = `/g/${gid}/${nextP}/`;
                     if (typeof window.__nfSilentReplaceUrl === 'function') {
                         window.__nfSilentReplaceUrl(nextUrl);
@@ -10090,7 +10141,7 @@
                             triggerReaderStep(dir);
                             holdSpeedInterval = setInterval(() => triggerReaderStep(dir), 320);
                         }, 450);
-                    } else if ((settings.readerMagnifierLoupe || settings.enableReaderLoupe) && ratio >= zone && ratio <= (1 - zone)) {
+                    } else if (settings.enableReaderLoupe && ratio >= zone && ratio <= (1 - zone)) {
                         loupeTimer = setTimeout(() => {
                             const targetImg = imageContainer.querySelector('img:not(.nf-long-strip-img):not(.nf-spread-companion)');
                             if (!targetImg || !targetImg.src) return;
@@ -10822,6 +10873,23 @@
         `;
 
         nfSyncLastPageRatingBar(prompt, gid);
+        if (settings.enableRichEndCard) {
+            const richRow = document.createElement('div');
+            richRow.className = 'nf-rep-actions';
+            richRow.style.marginTop = '8px';
+            const inQ = readingQueue.some(it => String(it.id) === String(gid));
+            richRow.innerHTML = `<button type="button" class="nf-rep-btn nf-rep-mark-fin"><i class="fa fa-check-circle"></i> Mark Finished</button>` +
+                (inQ ? `<button type="button" class="nf-rep-btn nf-rep-rm-q"><i class="fa fa-trash-alt"></i> Remove from Queue</button>` : '');
+            richRow.querySelector('.nf-rep-mark-fin')?.addEventListener('click', () => {
+                if (typeof setReadingStatus === 'function') setReadingStatus(gid, 'finished');
+                showToast('Marked as finished');
+            });
+            richRow.querySelector('.nf-rep-rm-q')?.addEventListener('click', (e) => {
+                if (typeof nfRemoveQueueItems === 'function') nfRemoveQueueItems([gid], 'Removed from queue');
+                e.currentTarget.remove();
+            });
+            prompt.appendChild(richRow);
+        }
         const curMeta = metaCache.get(gid) || metaStoreGet(gid);
         const curArtist = curMeta?.tags?.find(t => t.type === 'artist')?.name?.toLowerCase() || '';
         if (curArtist && readingQueue.length > 0) {
@@ -12435,7 +12503,7 @@
                     const index = itemEl.dataset.index;
 
                     if (isDeleteMode) {
-                        const key = (type === 'sep' || type === 'grp') ? index.toString() : itemEl.querySelector('.ss-text').dataset.fullQuery;
+                        const key = (type === 'sep' || type === 'grp') ? index.toString() : (itemEl.querySelector('.ss-text')?.dataset.fullQuery || '');
                         if (pendingDeletes.has(key)) pendingDeletes.delete(key);
                         else pendingDeletes.add(key);
                         renderBar();
@@ -13372,6 +13440,46 @@
         document.body.appendChild(bar);
     }
 
+    function nfSyncReaderV5Badges() {
+        const rm = isReader ? window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/) : null;
+        const gid = rm ? rm[1] : '';
+        const pg = rm ? (parseInt(rm[2], 10) || 1) : 0;
+
+        let wm = document.getElementById('nf-shot-watermark');
+        if (isReader && settings.enableReaderScreenshotWatermark && gid) {
+            if (!wm) {
+                wm = document.createElement('div');
+                wm.id = 'nf-shot-watermark';
+                document.body.appendChild(wm);
+            }
+            wm.textContent = `#${gid} · p.${pg}`;
+        } else if (wm) {
+            wm.remove();
+        }
+
+        let pf = document.getElementById('nf-prefetch-pill');
+        if (isReader && settings.enablePrefetchPill) {
+            const budget = Math.max(1, numSetting('readerPreloadCount') || 3);
+            const pct = Math.min(100, Math.round((budget / 10) * 100));
+            if (!pf) {
+                pf = document.createElement('div');
+                pf.id = 'nf-prefetch-pill';
+                document.body.appendChild(pf);
+            }
+            pf.innerHTML = `<span>Preload ${budget}</span><span class="nf-pf-bar"><i style="width:${pct}%"></i></span>`;
+        } else if (pf) {
+            pf.remove();
+        }
+
+        if (isReader && settings.readerHapticsOnTurn && gid) {
+            const pk = `${gid}:${pg}`;
+            if (window.__nfLastHapticPageKey && window.__nfLastHapticPageKey !== pk) {
+                if (typeof nfHaptic === 'function') nfHaptic(10);
+            }
+            window.__nfLastHapticPageKey = pk;
+        }
+    }
+
     async function openReadingPacksModal() {
         let saved = {};
         try { (await nfIdbListGalleries()).forEach(r => { saved[String(r.id)] = r; }); } catch (_) {}
@@ -13559,7 +13667,7 @@
         const startOfTodayTs = new Date();
         startOfTodayTs.setHours(0, 0, 0, 0);
         let pagesToday = 0;
-        Object.entries(readProgressMap).forEach(([id, prog]) => {
+        Object.values(readProgressMap).forEach((prog) => {
             if (prog && Number(prog.ts) >= startOfTodayTs.getTime()) pagesToday += Math.min(prog.page || 1, (Number(prog.total) || prog.page || 1));
         });
         const todayMins = Math.max(0, Math.round((pagesToday * nfGetAvgSecPerPage()) / 60));
@@ -13892,7 +14000,8 @@
     }
     async function nfDecryptBackupText(blob, passphrase) {
         if (!String(blob).startsWith('NFENC1:')) throw new Error('Not an encrypted backup');
-        const obj = JSON.parse(String(blob).slice(7));
+        let obj;
+        try { obj = JSON.parse(String(blob).slice(7)); } catch (_) { throw new Error('Corrupted encrypted backup'); }
         const salt = new Uint8Array(nfB64DecodeBuf(obj.s));
         const iv = new Uint8Array(nfB64DecodeBuf(obj.i));
         const key = await nfCryptoKey(passphrase, salt);
@@ -14259,7 +14368,7 @@
             }
 
             if (has(data, 'queueSort') && typeof data.queueSort === 'string') {
-                const currentSort = localStorage.getItem('nhentai_queue_sort');
+                let currentSort = null; try { currentSort = localStorage.getItem('nhentai_queue_sort'); } catch (_) {}
                 if (!merge || !currentSort || !QUEUE_SORT_MODES.has(currentSort)) {
                     updates.set('nhentai_queue_sort', data.queueSort);
                 }
@@ -14503,7 +14612,7 @@
         if (nav && (nav.tagName === 'UL' || nav.classList.contains('menu'))) {
             const li = document.createElement('li');
             li.id = 'nf-settings-btn';
-            li.innerHTML = `<a href="javascript:void(0)"><i class="fa fa-cog"></i> Flow</a>`;
+            li.innerHTML = `<a href="#"><i class="fa fa-cog"></i> Flow</a>`;
             li.onclick = (e) => {
                 e.preventDefault();
                 openSettingsModal();
@@ -14581,7 +14690,11 @@
             { select: 'uiFont', name: 'UI font', desc: 'Dyslexia-friendly font for the whole Flow UI.', options: [['default', 'Default'], ['dyslexia', 'Dyslexia-Friendly']] },
             ['nfHighContrast', 'High contrast UI', 'Boost borders and text contrast across Flow controls on dark backgrounds.'],
             ['nfReduceMotion', 'Reduce motion', 'Disable Flow animations and transitions.'],
-            ['enableForYouRail', 'For You rail on home', 'Show a personalized tag-chip rail under Popular picks based on your history.']
+            ['enableForYouRail', 'For You rail on home', 'Show a personalized tag-chip rail under Popular picks based on your history.'],
+            { select: 'uiDensity', name: 'UI density', desc: 'Compact, comfy, or large density for the whole UI.', options: [['compact', 'Compact'], ['comfy', 'Comfy'], ['large', 'Large']] },
+            { text: 'uiAccentColor', name: 'Custom accent color', desc: 'Custom CSS accent color (e.g. #ff00ff) or empty for the theme default.', placeholder: '#ff00ff' },
+            { range: 'uiFontSizePct', name: 'UI font size', desc: 'Scale Flow UI text on modals, docks, and buttons.', fmt: v => `${v}%` },
+            ['colorBlindSafeColors', 'Color-blind-safe status colors', 'Use a distinct hue + letter palette for reading-status badges that works without color vision.']
         ]},
         { title: 'Gallery Page & Series', key: 'gallery', group: 'Browsing & Cards', icon: 'fa-palette', color: '#f43f5e', sub: 'Artist strip, chapter auto-linker, tag select', items: [
             ['showArtistWorksStrip', 'Gallery "More by This Artist" strip', 'Show a horizontal shelf of other works by the same artist on gallery pages.'],
@@ -14604,7 +14717,6 @@
             ['readerSwipeDownExit', 'Swipe down at top to exit reader', 'Swipe down from the top of a reader page to return to the gallery overview.'],
             { range: 'readerDoubleTapEdgeSkip', name: 'Double-tap edge skip (pages)', desc: 'Double-tap left/right edges in single-page mode to jump N pages total (0 = off).', fmt: v => v ? `${v} pages` : 'Off' },
             ['readerHoldSpeedScroll', 'Hold-to-flip & auto-scroll pause', 'Hold left/right edges to rapid-flip pages, or hold in Long-Strip auto-scroll to pause.'],
-            ['readerMagnifierLoupe', 'Magnifier Loupe (hold center)', 'Touch-and-hold the center of a reader page for a 2.5x zoom lens.'],
             ['readerDoubleTapTheater', 'Double-tap center for theater mode', 'Double-tap the center of a reader page on touch screens to toggle fullscreen/theater mode.'],
             ['readerDoubleTapZoom', 'Double-tap center for 2x zoom', 'Double-tap the center of a reader page to zoom 2x on your tap point.'],
             { select: 'readerDoubleTapCenter', name: 'Double-tap center action', desc: 'What double-tapping the page center does. Overrides the theater/zoom toggles above when set to Bookmark or Tags.', options: [['theater', 'Theater mode'], ['zoom', '2x Zoom'], ['bookmark', 'Toggle bookmark'], ['tags', 'Show gallery tags']] },
@@ -14618,7 +14730,15 @@
             { select: 'gesturePadUp', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Up', desc: 'Action for swiping up on the thumb pad.', options: [['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['prev', 'Previous Page'], ['next', 'Next Page'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
             { select: 'gesturePadDown', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Down', desc: 'Action for swiping down on the thumb pad.', options: [['bottom', 'Scroll to Bottom'], ['top', 'Scroll to Top'], ['prev', 'Previous Page'], ['next', 'Next Page'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
             { select: 'gesturePadLeft', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Left', desc: 'Action for swiping left on the thumb pad.', options: [['prev', 'Previous Page / Back'], ['next', 'Next Page'], ['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
-            { select: 'gesturePadRight', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Right', desc: 'Action for swiping right on the thumb pad.', options: [['next', 'Next Page'], ['prev', 'Previous Page / Back'], ['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] }
+            { select: 'gesturePadRight', depends: 'enableGesturePad', name: 'Gesture Pad: Swipe Right', desc: 'Action for swiping right on the thumb pad.', options: [['next', 'Next Page'], ['prev', 'Previous Page / Back'], ['top', 'Scroll to Top'], ['bottom', 'Scroll to Bottom'], ['fullscreen', 'Toggle Fullscreen'], ['bookmark', 'Bookmark Page'], ['tags', 'Show Tags'], ['none', 'None']] },
+            ['readerResumeToast', 'Resume toast', 'On gallery open, show "Continue p.X/Y?" with one-tap resume.'],
+            { select: 'readerDoubleTapAction', name: 'Double-tap action', desc: 'What a double-tap on the reader page does.', options: [['zoom', 'Zoom'], ['theater', 'Theater mode'], ['favorite', 'Add favorite'], ['bookmark', 'Toggle bookmark'], ['none', 'Nothing']] },
+            ['enableReaderLoupe', 'Hold-to-zoom loupe', 'Show a loupe when you long-press the reader image.'],
+            { range: 'readerLoupeScale', name: 'Hold-to-zoom loupe scale', desc: 'Scale of the loupe shown on long-press of the reader image (2-5).', fmt: v => `x${v}` },
+            ['oneHandMode', 'One-hand reader toolbar', 'Show a thumb-reachable Prev / Menu / Next bar at the bottom of the reader.'],
+            ['hapticsMaster', 'Haptics master', 'Master on/off switch for all Flow vibration feedback (needs Mobile haptic vibration enabled).'],
+            ['readerHapticsOnTurn', 'Haptic pulse on page turn', 'Give a short vibration pulse when changing pages in the reader.'],
+            ['enableTapZoneEditor', 'Tap-zone editor tool', 'Add a Zones button in the reader menu with a live slider to adjust edge tap width.']
         ]},
         { title: 'Reader Display & Fit', key: 'rdisp', group: 'Reader', icon: 'fa-book-open', color: '#8b5cf6', sub: 'Fit mode, orientation profiles, AMOLED, brightness', items: [
             { select: 'readerFitMode', name: 'Reader image fit mode', desc: 'Control how reader images scale to your screen (shortcut: Z).', options: [
@@ -14652,7 +14772,16 @@
             { select: 'readerTransition', name: 'Page turn transition', desc: 'Animate page changes in the single-page reader.', options: [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide']] },
             ['readerAutoWarm', 'Auto warm filter at night', 'Apply warm sepia automatically while night dimming is active (only when no manual color filter is set).'],
             ['enableReaderIdleBlur', 'Idle privacy blur in reader', 'Blur the page image after 45s without touching the screen; any tap restores it.'],
-            ['enableReaderVolumeKeys', 'Volume keys turn pages', 'Use volume up/down to turn reader pages (where the browser exposes them).']
+            ['enableReaderVolumeKeys', 'Volume keys turn pages', 'Use volume up/down to turn reader pages (where the browser exposes them).'],
+            { range: 'readerAutoHideUiSec', name: 'Reader auto-hide UI (sec)', desc: 'Hide the reader top bar and tools drawer after this many seconds of inactivity (0 = off).', fmt: v => v ? `${v}s` : 'Off' },
+            { select: 'readerEndNextAction', name: 'End prompt next action', desc: 'What the final-page prompt does next.', options: [['queue', 'Open queue'], ['random', 'Random favorite'], ['stop', 'Stay on page']] },
+            { range: 'readerBgDimPct', name: 'Background dim', desc: 'Dim the area behind the reader image (0-80%).', fmt: v => `${v}%` },
+            ['enableNowReadingWidget', 'Now-reading widget', 'Floating pill on listing pages showing your current gallery and page, with one-tap resume.'],
+            ['readerRotateMemory', 'Remember rotation & flip per gallery', 'Save and automatically reapply image rotation and horizontal flip for each gallery.'],
+            ['enableReaderScreenshotWatermark', 'Reader corner watermark', 'Show a subtle #<id> · p.<page> badge in the bottom corner of the reader.'],
+            ['enablePrefetchPill', 'Prefetch budget pill', 'Show a compact reader pill displaying your active preload count.'],
+            ['enableOrientationIndicator', 'Orientation indicator', 'Show a rotation/flip badge when a page is rotated or flipped (tap to reset).'],
+            ['enableRichEndCard', 'Rich end card actions', 'Add Mark Finished and Remove from Queue buttons to the final-page card.']
         ]},
         { title: 'Long-Strip & Image Pro', key: 'rpro', group: 'Reader', icon: 'fa-magic', color: '#a855f7', sub: 'Long-strip, spread, GPU sharpen, auto-crop, OCR', items: [
             ['readerLongStrip', 'Vertical Long-Strip mode', 'Stack remaining pages vertically inside the reader so you can scroll straight through.'],
@@ -14695,7 +14824,24 @@
             { range: 'quietEndHour', depends: 'quietHoursEnabled', name: 'Quiet hours end', desc: '24h hour when automations resume.', fmt: v => `${v}:00` },
             ['enableLeftHandDock', 'Left-handed queue dock', 'Move the queue dock (and default gesture pad position) to the left side of the screen.'],
             { select: 'queueDockDensity', name: 'Queue dock layout', desc: 'List rows or a compact cover grid in the queue dock panel.', options: [['list', 'List'], ['grid', 'Grid']] },
-            { select: 'uiTextScale', name: 'Dock & list text size', desc: 'Text size for the queue dock, history, bookmarks, and modals.', options: [['s', 'Small'], ['m', 'Normal'], ['l', 'Large']] }
+            { select: 'uiTextScale', name: 'Dock & list text size', desc: 'Text size for the queue dock, history, bookmarks, and modals.', options: [['s', 'Small'], ['m', 'Normal'], ['l', 'Large']] },
+            ['queueUndoEnabled', 'Queue undo snackbar', 'Offer an Undo action for queue removals.'],
+            ['queueAutoArchiveFinished', 'Auto-archive finished queue items', 'Move completed queue items into the Archive folder.'],
+            ['queueHealthScore', 'Queue health score', 'Show a 0-100 health score badge on the Queue Doctor button and modal.'],
+            { text: 'queueSnoozePresets', name: 'Snooze presets (days)', desc: 'Comma-separated day counts the snooze button cycles through.', placeholder: '1,7,30' },
+            ['queueBulkSelect', 'Bulk select mode', 'Add a Bulk button to the queue dock to select and act on many items at once.'],
+            ['queueFolderStyles', 'Folder colors & icons', 'Let each queue folder have its own color and emoji shown on pills and in the filter list.'],
+            ['queueDedupeWizard', 'Dedupe wizard', 'Add a guided step-by-step duplicate resolver to the Queue Doctor.'],
+            ['enableSmartLanes', 'Smart lanes in queue', 'Add a one-tap status lane strip (All / Reading / Paused / Finished) to the queue dock.'],
+            ['enableCustomTags', 'Custom tags', 'Add your own tags to galleries in the Private Note panel.'],
+            ['enableReadingStatus', 'Reading status', 'Set a personal status (reading, paused, finished, dropped) on galleries.'],
+            ['enableNotesSearch', 'Notes search', 'Add a Search Notes button to the Stats modal footer.'],
+            ['enableCollectionSnapshots', 'Collection snapshots', 'Save and restore named snapshots of ratings, tags, status, notes, and queue.'],
+            { range: 'readingPageGoal', name: 'Daily page goal', desc: 'Target pages reached per day (0 = off).', fmt: v => v ? `${v}p` : 'Off' },
+            ['enableOfflinePacks', 'Reading packs', 'Add a Reading Packs panel showing queued galleries with their offline save state.'],
+            ['autoRemoveCompletedQueue', 'Auto-remove completed queue items', 'Automatically remove a gallery from your reading queue once you reach the final page.'],
+            ['enableContinueShelf', 'Continue reading shelf', 'Show a horizontal Continue Reading shelf of in-progress galleries on listing pages.'],
+            ['queuePickWeighted', 'Pick for me (weighted)', 'Prefer unread/in-progress items when picking a random gallery from your queue.']
         ]},
         { title: 'Search & Blacklist', key: 'filters', group: 'Queue, Search & Filters', icon: 'fa-filter', color: '#ef4444', sub: 'Saved search, quick-filter, page limits, blacklist', items: [
             ['enableSavedSearch', 'Saved searches', 'Keep favorite searches one click away under the search bar.'],
@@ -14714,7 +14860,8 @@
                 ['hide', 'Hide matching cards']
             ]},
             { toggle: 'blacklistPlaceholderReveal', depends: 'enableBlacklist', name: 'Show placeholder on hidden cards', desc: 'Replace hidden cards with a tap-to-reveal placeholder instead of collapsing the grid slot.' },
-            { custom: 'blacklistRules', depends: 'enableBlacklist', name: 'Blocked terms / tags', desc: 'Add rules with a type and term. One-tap block buttons on tags add rules automatically.' }
+            { custom: 'blacklistRules', depends: 'enableBlacklist', name: 'Blocked terms / tags', desc: 'Add rules with a type and term. One-tap block buttons on tags add rules automatically.' },
+            ['blacklistPlaceholderReveal', 'Tap to reveal hidden blacklisted cards', 'When hiding blacklisted cards, leave a placeholder you can tap to temporarily reveal them.']
         ]},
         { title: 'Privacy & Stealth', key: 'privacy', group: 'Privacy, Data & Power Tools', icon: 'fa-shield-alt', color: '#64748b', sub: 'Blur, auto-blur tags, stealth tab, PIN lock', items: [
             ['privacyBlur', 'Privacy thumbnail blur', 'Blur covers and thumbnails (cards, queue, history, gallery thumbs) until you hover or tap them.'],
@@ -14722,50 +14869,14 @@
             ['stealthTabMode', 'Stealth tab title & favicon', 'Mask the browser tab title and icon as Notes.'],
             { text: 'privacyPin', name: '4-digit Privacy PIN lock', desc: 'Optional 4-digit PIN required on load (leave empty to disable).', placeholder: 'e.g. 1234' },
             ['enableBackupReminder', 'Periodic backup reminder', 'Remind you every 14 days to export a Flow backup.'],
-            ['debugLogs', 'Debug logging', 'Log diagnostic details to the browser console for troubleshooting.']
-        ]},
-        { title: 'v5 Enhancements', key: 'v5', group: 'Reader, Queue & Global UI', icon: 'fa-bolt', color: '#8b5cf6', sub: 'Resume toast, auto-hide UI, loupe, double-tap picker, bg dim, rotate memory, undo, archive, pick-for-me, density, accent, safe mode, diagnostics', items: [
-            ['readerResumeToast', 'Resume toast', 'On gallery open, show "Continue p.X/Y?" with one-tap resume.'],
-            { range: 'readerAutoHideUiSec', name: 'Reader auto-hide UI (sec)', desc: 'Hide the reader top bar and tools drawer after this many seconds of inactivity (0 = off).', fmt: v => v ? `${v}s` : 'Off' },
-            { select: 'readerEndNextAction', name: 'End prompt next action', desc: 'What the final-page prompt does next.', options: [['queue', 'Open queue'], ['random', 'Random favorite'], ['stop', 'Stay on page']] },
-            { range: 'readerLoupeScale', name: 'Hold-to-zoom loupe scale', desc: 'Scale of the loupe shown on long-press of the reader image (2-5).', fmt: v => `x${v}` },
-            { select: 'readerDoubleTapAction', name: 'Double-tap action', desc: 'What a double-tap on the reader page does.', options: [['zoom', 'Zoom'], ['theater', 'Theater mode'], ['favorite', 'Add favorite'], ['bookmark', 'Toggle bookmark'], ['none', 'Nothing']] },
-            { range: 'readerBgDimPct', name: 'Background dim', desc: 'Dim the area behind the reader image (0-80%).', fmt: v => `${v}%` },
-            ['enableReaderScreenshotWatermark', 'Screenshot watermark', 'Watermark the current page when you screenshot it.'],
-            ['enableReaderLoupe', 'Hold-to-zoom loupe', 'Show a loupe when you long-press the reader image.'],
-            ['queueUndoEnabled', 'Queue undo snackbar', 'Offer an Undo action for queue removals.'],
-            ['queueAutoArchiveFinished', 'Auto-archive finished queue items', 'Move completed queue items into the Archive folder.'],
-            ['queuePickWeighted', 'Pick for me (weighted)', 'Add a "Pick for me" button to the queue dock that picks a weighted random item.'],
-            { select: 'uiDensity', name: 'UI density', desc: 'Compact, comfy, or large density for the whole UI.', options: [['compact', 'Compact'], ['comfy', 'Comfy'], ['large', 'Large']] },
-            { text: 'uiAccentColor', name: 'Accent color', desc: 'Custom CSS accent color (e.g. #ff00ff) or empty for the theme default.', placeholder: '#ff00ff' },
-            ['safeModeBoot', 'Safe mode boot', 'Disable all visual mods when the URL contains ?nfSafeMode=1.'],
-            ['brokenImageReport', 'Broken image report', 'Collect failed image URLs and show a report panel.'],
+            ['debugLogs', 'Debug logging', 'Log diagnostic details to the browser console for troubleshooting.'],
             ['diagnosticsExport', 'Diagnostics export', 'Add an Export Diagnostics button in the Settings modal (redacted JSON).'],
-            ['queueHealthScore', 'Queue health score', 'Show a 0-100 health score badge on the Queue Doctor button and modal.'],
-            { text: 'queueSnoozePresets', name: 'Snooze presets (days)', desc: 'Comma-separated day counts the snooze button cycles through.', placeholder: '1,7,30' },
-            ['queueBulkSelect', 'Bulk select mode', 'Add a Bulk button to the queue dock to select and act on many items at once.'],
-            ['queueFolderStyles', 'Folder colors & icons', 'Let each queue folder have its own color and emoji shown on pills and in the filter list.'],
-            ['queueDedupeWizard', 'Dedupe wizard', 'Add a guided step-by-step duplicate resolver to the Queue Doctor.'],
-            ['enableCustomTags', 'Custom tags', 'Add your own tags to galleries in the Private Note panel.'],
-            ['enableReadingStatus', 'Reading status', 'Set a personal status (reading, paused, finished, dropped) on galleries.'],
-            ['enableNotesSearch', 'Notes search', 'Add a Search Notes button to the Stats modal footer.'],
-            ['enableCollectionSnapshots', 'Collection snapshots', 'Save and restore named snapshots of ratings, tags, status, notes, and queue.'],
-            { range: 'readingPageGoal', name: 'Daily page goal', desc: 'Target pages reached per day (0 = off).', fmt: v => v ? `${v}p` : 'Off' },
-            ['hapticsMaster', 'Haptics master', 'Master on/off switch for all Flow vibration feedback (needs Mobile haptic vibration enabled).'],
-            ['colorBlindSafeColors', 'Color-blind-safe status colors', 'Use a distinct hue + letter palette for reading-status badges that works without color vision.'],
             ['enableConfigProfiles', 'Config profiles', 'Save, load, and delete named snapshots of all Flow settings from the Data & Power panel.'],
             { range: 'backupRotationCount', name: 'Backup rotation', desc: 'How many recent exports to keep in the rotation list (0 = off).', fmt: v => v ? `${v} backups` : 'Off' },
             { select: 'networkMode', name: 'Network mode', desc: 'Auto detects slow connections; Lite disables heavy fetches; Offline blocks remote metadata.', options: [['auto', 'Auto'], ['online', 'Full online'], ['lite', 'Lite (low data)'], ['offline', 'Offline-first']] },
-            ['enableNowReadingWidget', 'Now-reading widget', 'Floating pill on listing pages showing your current gallery and page, with one-tap resume.'],
-            { range: 'uiFontSizePct', name: 'UI font size', desc: 'Scale Flow UI text on modals, docks, and buttons.', fmt: v => `${v}%` },
-            ['oneHandMode', 'One-hand reader toolbar', 'Show a thumb-reachable Prev / Menu / Next bar at the bottom of the reader.'],
-            ['enableOfflinePacks', 'Reading packs', 'Add a Reading Packs panel showing queued galleries with their offline save state.'],
-            ['enableSmartLanes', 'Smart lanes in queue', 'Add a one-tap status lane strip (All / Reading / Paused / Finished) to the queue dock.'],
-            ['enableTapZoneEditor', 'Tap-zone editor', 'Add a Zones tool in the reader with a live preview to drag/slide the edge tap width.'],
-            ['enablePrefetchPill', 'Prefetch budget pill', 'Show a compact reader pill with the prefetch budget and how many pages are cached.'],
-            ['enableOrientationIndicator', 'Orientation indicator', 'Show a persistent rotate/flip indicator in the reader with tap-to-reset.'],
-            ['enableRichEndCard', 'Rich end card', 'Add rating, reading status and quick queue actions to the final-page card.'],
-            ['queueActionUndo', 'Undo more queue actions', 'Offer Undo for folder, snooze, pin and move-to-top changes.']
+            ['enableShakeHide', 'Shake to hide (privacy)', 'Shake your phone to quickly trigger privacy blur / stealth mode.'],
+            ['safeModeBoot', 'Safe mode URL (?nfSafeMode=1)', 'Allow disabling visual mods when ?nfSafeMode=1 is in the URL.'],
+            ['brokenImageReport', 'Broken image report', 'Collect failed image URLs and enable the Broken report tool in the reader.']
         ]}
     ];
 
@@ -14864,13 +14975,15 @@
                 });
                 settingsHtml += `</div>`;
             });
-            const others = Object.keys(DEFAULT_SETTINGS).filter(k => !known.has(k) && typeof DEFAULT_SETTINGS[k] === 'boolean');
+            const HIDDEN_SETTINGS = new Set(['queueActionUndo', 'readerMagnifierLoupe']);
+            const others = Object.keys(DEFAULT_SETTINGS).filter(k => !known.has(k) && !HIDDEN_SETTINGS.has(k) && typeof DEFAULT_SETTINGS[k] === 'boolean');
             if (others.length) {
-                settingsHtml += `<div class="nf-section-title">Other</div>`;
+                settingsHtml += `<div class="nf-set-section nf-set-hidden" data-sec="other"><div class="nf-section-title">Other</div>`;
                 others.forEach(key => {
                     const name = key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
                     settingsHtml += row(key, name, '');
                 });
+                settingsHtml += `</div>`;
             }
 
             const dataHtml = `
@@ -15260,37 +15373,127 @@
                     showToast('Backup decrypted — import the downloaded file to restore');
                 } catch (_) { showToast('Decryption failed (wrong passphrase?)'); }
             };
-            overlay.querySelector('#nf-pw-setcode-copy').onclick = () => {
+            const encodeNfSettingsCode = (obj) => {
+                const json = JSON.stringify(obj);
+                if (typeof TextEncoder === 'function') {
+                    const bytes = new TextEncoder().encode(json);
+                    let bin = '';
+                    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                    return 'NF1:' + btoa(bin);
+                }
+                return 'NF1:' + btoa(unescape(encodeURIComponent(json)));
+            };
+            const decodeNfSettingsCode = (raw) => {
+                const cleaned = String(raw || '').trim();
+                if (!cleaned.startsWith('NF1:')) throw new Error('Missing NF1: prefix');
+                const b64 = cleaned.slice(4).replace(/\s+/g, '');
+                const bin = atob(b64);
+                let json = '';
+                if (typeof TextDecoder === 'function') {
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    json = new TextDecoder().decode(bytes);
+                } else {
+                    json = decodeURIComponent(escape(bin));
+                }
+                const parsed = JSON.parse(json);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid payload');
+                return parsed;
+            };
+            const applyParsedPresetToForm = (parsed) => {
+                const keys = Object.keys(DEFAULT_SETTINGS).filter(k => Object.prototype.hasOwnProperty.call(parsed, k));
+                let appliedCount = 0;
+                keys.forEach(k => {
+                    const el = overlay.querySelector(`#nf-set-${k}`);
+                    if (!el) return;
+                    if (el.type === 'checkbox') {
+                        el.checked = !!parsed[k];
+                        el.dispatchEvent(new Event('change', { bubbles: true }));
+                    } else {
+                        el.value = String(parsed[k] ?? '');
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                        el.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    appliedCount++;
+                });
+                return appliedCount;
+            };
+            const openNfCodeDialog = ({ title, value, readOnly, confirmLabel, onConfirm }) => {
+                const cOverlay = document.createElement('div');
+                cOverlay.className = 'nf-modal-overlay active';
+                cOverlay.innerHTML = `<div class="nf-modal" role="dialog" aria-modal="true" style="max-width:460px;">
+                    <div class="nf-modal-header"><h2><i class="fa fa-code"></i> ${escHtml(title)}</h2><button type="button" class="nf-modal-close"><i class="fa fa-times"></i></button></div>
+                    <div class="nf-modal-body" style="display:flex;flex-direction:column;gap:10px;">
+                        <textarea class="nf-setcode-ta" ${readOnly ? 'readonly' : ''} spellcheck="false" style="width:100%;min-height:130px;box-sizing:border-box;background:#141414;color:#eee;border:1px solid #383838;border-radius:8px;padding:10px;font-family:monospace;font-size:12px;word-break:break-all;" placeholder="Paste NF1:... code here"></textarea>
+                        <div style="display:flex;gap:8px;justify-content:flex-end;">
+                            <button type="button" class="nf-btn nf-setcode-cancel">Close</button>
+                            <button type="button" class="nf-btn nf-btn-primary nf-setcode-ok">${escHtml(confirmLabel)}</button>
+                        </div>
+                    </div>
+                </div>`;
+                document.body.appendChild(cOverlay);
+                const ta = cOverlay.querySelector('.nf-setcode-ta');
+                if (ta) { ta.value = value || ''; ta.focus(); if (readOnly) ta.select(); }
+                const closeDlg = () => cOverlay.remove();
+                cOverlay.querySelector('.nf-modal-close').onclick = closeDlg;
+                cOverlay.querySelector('.nf-setcode-cancel').onclick = closeDlg;
+                cOverlay.onclick = (e) => { if (e.target === cOverlay) closeDlg(); };
+                cOverlay.querySelector('.nf-setcode-ok').onclick = async () => {
+                    if (onConfirm) {
+                        const keepOpen = await onConfirm(ta ? ta.value : '', closeDlg);
+                        if (!keepOpen) closeDlg();
+                    } else {
+                        closeDlg();
+                    }
+                };
+            };
+            overlay.querySelector('#nf-pw-setcode-copy').onclick = async () => {
                 try {
-                    const code = 'NF1:' + btoa(unescape(encodeURIComponent(JSON.stringify(settings))));
-                    copyToClipboard(code);
-                    showToast('Settings preset code copied');
+                    const code = encodeNfSettingsCode(settings);
+                    const ok = await copyToClipboard(code);
+                    if (ok) {
+                        showToast('Settings preset code copied');
+                    } else {
+                        showToast('Copy manually from the box below');
+                        openNfCodeDialog({
+                            title: 'Copy Settings Code',
+                            value: code,
+                            readOnly: true,
+                            confirmLabel: 'Copy Again',
+                            onConfirm: async (val) => {
+                                const retryOk = await copyToClipboard(val);
+                                showToast(retryOk ? 'Settings preset code copied' : 'Select all and copy manually');
+                                return !retryOk;
+                            }
+                        });
+                    }
                 } catch (_) { showToast('Could not encode settings'); }
             };
             overlay.querySelector('#nf-pw-setcode-apply').onclick = () => {
-                const raw = window.prompt('Paste NF1:... settings preset code:', '');
-                if (!raw || !raw.trim().startsWith('NF1:')) return;
-                try {
-                    const parsed = JSON.parse(decodeURIComponent(escape(atob(raw.trim().slice(4)))));
-                    const syncDomControls = (keys) => {
-                        keys.forEach(k => {
-                            const el = overlay.querySelector(`#nf-set-${k}`);
-                            if (!el) return;
-                            if (el.type === 'checkbox') {
-                                el.checked = !!settings[k];
-                                el.dispatchEvent(new Event('change', { bubbles: true }));
-                            } else {
-                                el.value = String(settings[k] ?? '');
-                                el.dispatchEvent(new Event('input', { bubbles: true }));
-                                el.dispatchEvent(new Event('change', { bubbles: true }));
+                openNfCodeDialog({
+                    title: 'Apply Settings Code',
+                    value: '',
+                    readOnly: false,
+                    confirmLabel: 'Apply',
+                    onConfirm: (raw) => {
+                        const trimmed = String(raw || '').trim();
+                        if (!trimmed) { showToast('Paste an NF1:... settings code first'); return true; }
+                        if (!trimmed.startsWith('NF1:')) { showToast('Code must start with NF1:'); return true; }
+                        try {
+                            const parsed = decodeNfSettingsCode(trimmed);
+                            const count = applyParsedPresetToForm(parsed);
+                            if (count > 0) {
+                                showToast(`Applied ${count} settings — tap Save to keep`);
+                                return false;
                             }
-                        });
-                    };
-                    const changed = Object.keys(DEFAULT_SETTINGS).filter(k => k in parsed);
-                    changed.forEach(k => { settings[k] = parsed[k]; });
-                    syncDomControls(changed);
-                    showToast('Applied preset — tap Save to keep');
-                } catch (_) { showToast('Invalid settings code'); }
+                            showToast('No matching settings found in code');
+                            return true;
+                        } catch (_) {
+                            showToast('Invalid settings code');
+                            return true;
+                        }
+                    }
+                });
             };
             const qrScanBtn = overlay.querySelector('#nf-pw-qrcodescan');
             if (qrScanBtn) qrScanBtn.onclick = async () => {
@@ -15316,16 +15519,9 @@
                             if (val.trim().startsWith('NF1:')) {
                                 stopScan();
                                 try {
-                                    const parsed = JSON.parse(decodeURIComponent(escape(atob(val.trim().slice(4)))));
-                                    const changed = Object.keys(DEFAULT_SETTINGS).filter(k => k in parsed);
-                                    changed.forEach(k => { settings[k] = parsed[k]; });
-                                    changed.forEach(k => {
-                                        const el = overlay.querySelector(`#nf-set-${k}`);
-                                        if (!el) return;
-                                        if (el.type === 'checkbox') { el.checked = !!settings[k]; el.dispatchEvent(new Event('change', { bubbles: true })); }
-                                        else { el.value = String(settings[k] ?? ''); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
-                                    });
-                                    showToast('Applied preset — tap Save to keep');
+                                    const parsed = decodeNfSettingsCode(val);
+                                    const count = applyParsedPresetToForm(parsed);
+                                    showToast(count > 0 ? `Applied ${count} settings — tap Save to keep` : 'No matching settings found in code');
                                 } catch (_) { showToast('Invalid settings code'); }
                                 return;
                             }
@@ -15501,7 +15697,22 @@
             gal.removeAttribute('data-observed');
             gal.removeAttribute('data-init');
             gal.removeAttribute('data-bl-checked');
-            gal.querySelectorAll('.reading-marker, .inline-preview-ui, .nf-page-count, .nf-resume-badge, .nf-bl-placeholder').forEach(m => m.remove());
+            delete gal.dataset.nfOrigIdx;
+            if (gal.parentElement && gal.parentElement.dataset.nfOrigSeq) delete gal.parentElement.dataset.nfOrigSeq;
+            gal.querySelectorAll('.reading-marker, .inline-preview-ui, .nf-page-count, .nf-resume-badge, .nf-bl-placeholder, .nf-code-pill, .nf-readtime-pill, .nf-affinity-pill, .nf-dup-pill, .nf-series-card-pill, .nf-card-peek-btn, .nf-bl-reason').forEach(m => m.remove());
+            const cap = gal.querySelector(SEL.caption);
+            if (cap) {
+                delete cap.dataset.nfOrigCap;
+                delete cap.dataset.nfOrigCapGid;
+            }
+            const img = gal.querySelector(SEL.coverImage);
+            if (img) {
+                delete img.dataset.nfCoverQ;
+                if (img.dataset.nfAutoBlurred === '1') {
+                    img.style.filter = '';
+                    delete img.dataset.nfAutoBlurred;
+                }
+            }
         });
     }
 
@@ -15990,12 +16201,17 @@
                     lastRouteKey = location.pathname + location.search;
                 };
             }
-            pageHistory[fn] = function() {
-                const result = original.apply(this, arguments);
-                setTimeout(onRouteChanged, 0);
-                setTimeout(onRouteChanged, 120);
-                return result;
-            };
+            try {
+                const wrapped = function() {
+                    const result = original.apply(this, arguments);
+                    setTimeout(onRouteChanged, 0);
+                    setTimeout(onRouteChanged, 120);
+                    return result;
+                };
+                pageHistory[fn] = (typeof exportFunction === 'function' && pageHistory !== history && typeof unsafeWindow !== 'undefined')
+                    ? exportFunction(wrapped, unsafeWindow)
+                    : wrapped;
+            } catch (_) {}
         });
         window.addEventListener('popstate', () => { pendingScrollRestore = true; setTimeout(onRouteChanged, 0); });
         window.addEventListener('pageshow', (e) => { if (e.persisted) { pendingScrollRestore = true; restoreListingScrollIfAny(); } });
@@ -17684,30 +17900,54 @@
     }
 
     // --- Card Light Enhancements ---
-    let nfEnhancedCardSet = new WeakSet();
-    let nfEnhancedDupSeen = new Set();
+    let nfEnhancedCardMap = new WeakMap();
     let nfEnhancedSig = '';
     function nfEnhanceCards() {
         const cards = document.querySelectorAll(`#content ${SEL.gallery}`);
         if (!cards.length) return;
-        const sig = `${window.location.pathname}${window.location.search}|${settings.cleanCardTitles?1:0}|${settings.showCodeCopyPill?1:0}|${settings.showLanguageFlag?1:0}|${settings.autoBlurTags||''}|${settings.detectDuplicateCards?1:0}|${settings.markDuplicateCards?1:0}|${settings.showReadTimeBadge?1:0}|${settings.showReadTimeEstimate?1:0}|${settings.showTagAffinityBadge?1:0}`;
+        const sig = `${window.location.pathname}${window.location.search}|${settings.cleanCardTitles?1:0}|${settings.showCodeCopyPill?1:0}|${settings.autoBlurTags||''}|${settings.detectDuplicateCards?1:0}|${settings.showReadTimeEstimate?1:0}|${settings.showTagAffinityBadge?1:0}`;
         if (sig !== nfEnhancedSig) {
             nfEnhancedSig = sig;
-            nfEnhancedCardSet = new WeakSet();
-            nfEnhancedDupSeen.clear();
+            nfEnhancedCardMap = new WeakMap();
+        }
+        const getCardId = (c) => c.dataset.gid || c.querySelector(SEL.cover)?.getAttribute('href')?.match(/\/g\/(\d+)/)?.[1] || '';
+        let hasPendingCard = false;
+        for (let i = 0; i < cards.length; i++) {
+            const cid = getCardId(cards[i]);
+            if (cid && nfEnhancedCardMap.get(cards[i]) !== cid) { hasPendingCard = true; break; }
+        }
+        if (!hasPendingCard) return;
+        let dupCounts = null;
+        if (settings.detectDuplicateCards) {
+            dupCounts = new Map();
+            for (let i = 0; i < cards.length; i++) {
+                const c = cards[i];
+                const cid = getCardId(c);
+                const oc = c.querySelector(SEL.caption);
+                if (!oc) continue;
+                const oRaw = (oc.dataset.nfOrigCapGid === cid ? oc.dataset.nfOrigCap : '') || oc.textContent || '';
+                const oNorm = nfNormalizeSeriesTitle(oRaw);
+                if (oNorm.length >= 6) {
+                    const key = `${oNorm}|${nfExtractChapterNum(oRaw)}`;
+                    dupCounts.set(key, (dupCounts.get(key) || 0) + 1);
+                }
+            }
         }
         const blurList = String(settings.autoBlurTags || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-        const dupSeen = nfEnhancedDupSeen;
         cards.forEach(card => {
-            if (nfEnhancedCardSet.has(card)) return;
-            nfEnhancedCardSet.add(card);
-            const id = card.dataset.gid || card.querySelector(SEL.cover)?.getAttribute('href')?.match(/\/g\/(\d+)/)?.[1] || '';
+            const id = getCardId(card);
             if (!id) return;
+            if (nfEnhancedCardMap.get(card) === id) return;
+            nfEnhancedCardMap.set(card, id);
             const meta = metaCache.get(id) || metaStoreGet(id);
 
-            // Clean card titles (reversible, flag-safe)
+            // Clean card titles (reversible, flag-safe, scoped to gallery ID so recycled cards never inherit old titles)
             const cap = card.querySelector(SEL.caption);
             if (cap) {
+                if (cap.dataset.nfOrigCapGid !== id) {
+                    delete cap.dataset.nfOrigCap;
+                    cap.dataset.nfOrigCapGid = id;
+                }
                 const textNodes = [...cap.childNodes].filter(n => n.nodeType === 3 && n.nodeValue.trim());
                 const targetNode = textNodes.length === 1 ? textNodes[0] : null;
                 if (settings.cleanCardTitles) {
@@ -17731,16 +17971,19 @@
                     existingCode = document.createElement('button');
                     existingCode.type = 'button';
                     existingCode.className = 'nf-code-pill';
-                    existingCode.textContent = `#${id}`;
                     existingCode.title = 'Tap to copy gallery code';
                     existingCode.onclick = (e) => {
                         stopEvent(e);
-                        copyToClipboard(id);
+                        const copyId = existingCode.dataset.gid || '';
+                        if (!copyId) return;
+                        copyToClipboard(copyId);
                         nfHaptic(12);
-                        showToast(`Copied #${id}`);
+                        showToast(`Copied #${copyId}`);
                     };
                     card.appendChild(existingCode);
                 }
+                existingCode.dataset.gid = id;
+                if (existingCode.textContent !== `#${id}`) existingCode.textContent = `#${id}`;
                 existingCode.style.display = '';
             } else if (existingCode) {
                 existingCode.style.display = 'none';
@@ -17795,18 +18038,7 @@
                 const normKey = nfNormalizeSeriesTitle(rawTitle);
                 const chNum = nfExtractChapterNum(rawTitle);
                 const dupKey = normKey.length >= 6 ? `${normKey}|${chNum}` : '';
-                // Compare against cards currently in the DOM (not a persistent seen-set:
-                // hydration replaces card nodes, which made every card flag its former self).
-                let isDup = false;
-                if (dupKey) {
-                    isDup = [...document.querySelectorAll(`#content ${SEL.gallery}`)].some(other => {
-                        if (other === card) return false;
-                        const oc = other.querySelector(SEL.caption);
-                        const oRaw = oc?.dataset.nfOrigCap || oc?.textContent || '';
-                        const oNorm = nfNormalizeSeriesTitle(oRaw);
-                        return oNorm.length >= 6 && `${oNorm}|${nfExtractChapterNum(oRaw)}` === dupKey;
-                    });
-                }
+                const isDup = !!(dupKey && dupCounts && (dupCounts.get(dupKey) || 0) > 1);
                 if (isDup) {
                     if (!existingDup) {
                         existingDup = document.createElement('span');
@@ -18519,11 +18751,13 @@
                 ic.dataset.nfStripSaveBound = '1';
                 let lastStripSave = 0;
                 window.addEventListener('scroll', () => {
-                    if (!settings.readerLongStrip) return;
+                    if (!isReader || !settings.readerLongStrip) return;
                     const now = Date.now();
                     if (now - lastStripSave < 300) return;
                     lastStripSave = now;
-                    try { sessionStorage.setItem(`nf_strip_scroll_${gid}`, String(Math.round(window.scrollY))); } catch (_) {}
+                    const liveGid = (window.location.pathname.match(/^\/g\/(\d+)/) || [])[1] || '';
+                    if (!liveGid) return;
+                    try { sessionStorage.setItem(`nf_strip_scroll_${liveGid}`, String(Math.round(window.scrollY))); } catch (_) {}
                 }, { passive: true });
                 try {
                     const savedY = parseInt(sessionStorage.getItem(`nf_strip_scroll_${gid}`) || '0', 10) || 0;
@@ -18736,17 +18970,18 @@
                 b.onclick = fn;
                 drawer.appendChild(b);
             };
-            addTool('btn-reader-tags', 'fa-tags', 'Tags', () => openInReaderTagsModal(gid));
-            addTool('btn-reader-offline', 'fa-hdd', 'Offline', () => nfExportOrSaveGallery(gid, 'offline'));
-            addTool('btn-reader-cbz', 'fa-file-archive', 'CBZ', () => nfExportOrSaveGallery(gid, 'cbz'));
-            addTool('btn-reader-translate', 'fa-language', 'Translate', () => nfEnableBubbleTranslateTap(ic));
+            const getLiveGid = () => (window.location.pathname.match(/^\/g\/(\d+)/) || [])[1] || gid;
+            addTool('btn-reader-tags', 'fa-tags', 'Tags', () => openInReaderTagsModal(getLiveGid()));
+            addTool('btn-reader-offline', 'fa-hdd', 'Offline', () => nfExportOrSaveGallery(getLiveGid(), 'offline'));
+            addTool('btn-reader-cbz', 'fa-file-archive', 'CBZ', () => nfExportOrSaveGallery(getLiveGid(), 'cbz'));
+            addTool('btn-reader-translate', 'fa-language', 'Translate', () => nfEnableBubbleTranslateTap(document.querySelector(SEL.imageContainer)));
             addTool('btn-reader-contrast', 'fa-adjust', 'Filter', () => {
                 const order = ['none', 'grayscale', 'soft-contrast', 'sepia'];
                 const cur = order.indexOf(settings.readerColorFilter || 'none');
                 settings.readerColorFilter = order[(cur + 1) % order.length];
                 applySettings();
                 saveSettings();
-                nfSaveReaderProfile(gid);
+                nfSaveReaderProfile(getLiveGid());
                 showToast(`Reader Filter: ${settings.readerColorFilter}`);
             });
             addTool('btn-reader-pin-note', 'fa-thumbtack', 'Pin Note', () => {
@@ -18754,16 +18989,18 @@
                 const curP = pm ? (parseInt(pm[2], 10) || 1) : curPage;
                 const txt = window.prompt(`Pin scene note for p.${curP}:`, '');
                 if (!txt || !txt.trim()) return;
-                const prev = getGalleryNote(gid);
+                const liveGid = getLiveGid();
+                const prev = getGalleryNote(liveGid);
                 const line = `[p.${curP}] ${txt.trim()}`;
-                setGalleryNote(gid, prev ? `${prev}\n${line}` : line);
+                setGalleryNote(liveGid, prev ? `${prev}\n${line}` : line);
                 showToast(`Pinned note on p.${curP}`);
             });
             addTool('btn-reader-profile', 'fa-sliders-h', 'Save Profile', () => {
+                const liveGid = getLiveGid();
                 const profs = nfExtReadJson(NF_EXT_KEYS.readerProfiles, {});
-                profs[gid] = { fitMode: settings.readerFitMode, longStrip: !!settings.readerLongStrip, tapDirection: settings.readerTapDirection, brightness: numSetting('readerBrightness'), colorFilter: settings.readerColorFilter || 'none' };
+                profs[liveGid] = { fitMode: settings.readerFitMode, longStrip: !!settings.readerLongStrip, tapDirection: settings.readerTapDirection, brightness: numSetting('readerBrightness'), colorFilter: settings.readerColorFilter || 'none' };
                 nfExtWriteJson(NF_EXT_KEYS.readerProfiles, profs);
-                showToast(`Saved reader profile for #${gid}`);
+                showToast(`Saved reader profile for #${liveGid}`);
             });
             addTool('btn-reader-rotate', 'fa-sync-alt', 'Rotate', () => {
                 const m = window.location.pathname.match(/^\/g\/(\d+)/);
@@ -18782,7 +19019,40 @@
                 nfApplyGalleryOrientation(rid);
                 showToast(o.flip ? 'Flip off' : 'Flipped');
             });
+            if (settings.enableTapZoneEditor) {
+                addTool('btn-reader-zones', 'fa-columns', 'Zones', () => {
+                    document.getElementById('nf-tapzones')?.remove();
+                    const host = document.createElement('div');
+                    host.id = 'nf-tapzones';
+                    const renderZones = (pct) => {
+                        host.innerHTML = `<div class="nf-tz" style="width:${pct}%;background:rgba(59,130,246,.22);">Prev ${pct}%</div><div class="nf-tz nf-tz-c" style="flex:1;">Center</div><div class="nf-tz" style="width:${pct}%;background:rgba(16,185,129,.22);">Next ${pct}%</div>`;
+                    };
+                    let curPct = numSetting('readerTapZonePct') || 32;
+                    renderZones(curPct);
+                    document.body.appendChild(host);
+                    const ov = document.createElement('div');
+                    ov.className = 'nf-modal-overlay active';
+                    ov.innerHTML = `<div class="nf-modal" role="dialog" aria-modal="true" style="max-width:340px;"><div class="nf-modal-header"><h2><i class="fa fa-columns"></i> Tap-Zone Editor</h2><button type="button" class="nf-modal-close"><i class="fa fa-times"></i></button></div><div class="nf-modal-body" style="display:flex;flex-direction:column;gap:12px;"><div style="display:flex;justify-content:space-between;font-size:13px;"><span>Edge width</span><strong class="nf-tze-val">${curPct}%</strong></div><input type="range" class="nf-tze-rng" min="20" max="45" step="2" value="${curPct}"><div style="display:flex;gap:8px;justify-content:flex-end;"><button type="button" class="nf-btn nf-tze-cancel">Cancel</button><button type="button" class="nf-btn nf-btn-primary nf-tze-save">Save</button></div></div></div>`;
+                    document.body.appendChild(ov);
+                    const cleanup = () => { host.remove(); ov.remove(); };
+                    ov.querySelector('.nf-modal-close').onclick = cleanup;
+                    ov.querySelector('.nf-tze-cancel').onclick = cleanup;
+                    ov.onclick = (e) => { if (e.target === ov) cleanup(); };
+                    ov.querySelector('.nf-tze-rng').oninput = (e) => {
+                        curPct = Number(e.target.value) || 32;
+                        ov.querySelector('.nf-tze-val').textContent = `${curPct}%`;
+                        renderZones(curPct);
+                    };
+                    ov.querySelector('.nf-tze-save').onclick = () => {
+                        settings.readerTapZonePct = curPct;
+                        saveSettings();
+                        cleanup();
+                        showToast(`Tap zones set to ${curPct}%`);
+                    };
+                });
+            }
             addTool('btn-reader-broken', 'fa-bug', 'Broken', () => {
+                if (!settings.brokenImageReport) { showToast('Broken image report is disabled'); return; }
                 const list = [...nfBrokenImageUrls];
                 if (!list.length) { showToast('No broken images recorded'); return; }
                 const msg = `Broken images (${list.length}):\n` + list.slice(0,50).join('\n');
@@ -19194,6 +19464,7 @@
                         headers: Object.assign({ 'Content-Type': 'application/json' }, settings.translateApiKey ? { Authorization: `Bearer ${settings.translateApiKey}` } : {}),
                         body: JSON.stringify({ q: text, imageDataUrl: cropDataUrl || undefined, source: 'auto', target: settings.translateTargetLang || 'en', format: 'text' })
                     });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
                     const data = await res.json();
                     result = data.translatedText || data.choices?.[0]?.message?.content || result;
                 } catch (_) { showToast('Translation API request failed'); }
@@ -20173,7 +20444,11 @@
         } catch (_) { return src; }
     }
     function nfStartImgWatchdog() {
-        if (nfWatchTimer || !settings.enableImgWatchdog) return;
+        if (!settings.enableImgWatchdog) {
+            if (nfWatchTimer) { clearInterval(nfWatchTimer); nfWatchTimer = null; }
+            return;
+        }
+        if (nfWatchTimer) return;
         nfWatchTimer = setInterval(() => {
             try {
                 if (document.hidden) return;
@@ -20682,7 +20957,7 @@
                 const existingSeriesPill = card.querySelector('.nf-series-card-pill');
                 if (settings.showCardSeriesPill) {
                     const capEl = card.querySelector('.caption');
-                    const cap = capEl?.dataset.nfOrigCap || capEl?.textContent || '';
+                    const cap = (capEl?.dataset.nfOrigCapGid === String(gid) ? capEl?.dataset.nfOrigCap : '') || capEl?.textContent || '';
                     const key = nfSeriesKey(cap);
                     const ids = key ? knownSeries.get(key) : null;
                     const matched = !!(ids && [...ids].some(id => id !== String(gid)));
@@ -20932,7 +21207,7 @@
     const startScript = () => {
         try { checkPage(); } catch (err) { console.error('[NHentai Flow] checkPage failed:', err); }
         try { nfStartImgWatchdog(); nfNotifySnoozedDue(); nfInitShakeHide(); nfMaybeShowWhatsNew(); nfInitBurgerDelegate(); } catch (_) {}
-        try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); } catch (_) {}
+        try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); nfSyncReaderV5Badges(); } catch (_) {}
         if (isReader) {
             const rm = window.location.pathname.match(/^\/g\/(\d+)\/(\d+)/);
             if (rm) {
@@ -20972,7 +21247,7 @@
     if (document.readyState !== 'complete') {
         window.addEventListener('load', () => {
             applySettings();
-            try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); } catch (_) {}
+            try { nfInitNowReadingWidget(); nfInitOneHandToolbar(); nfSyncReaderV5Badges(); } catch (_) {}
             runRouteInit();
         }, { once: true });
     }
