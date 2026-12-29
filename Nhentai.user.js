@@ -4186,7 +4186,8 @@
         body.nf-batch-mode .gallery { cursor: pointer; }
         .gallery.nf-batch-selected { outline: 3px solid var(--nf-accent, #ed2553); outline-offset: -3px; border-radius: 6px; }
         .gallery.nf-batch-selected::after { content: '✓'; position: absolute; top: 6px; right: 6px; z-index: 80; width: 22px; height: 22px; border-radius: 50%; background: var(--nf-accent, #ed2553); color: #fff; font-weight: 900; font-size: 13px; display: flex; align-items: center; justify-content: center; }
-        #nf-batch-bar { position: fixed; left: 50%; bottom: calc(14px + var(--nf-sab)); transform: translateX(-50%); z-index: 99994; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: rgba(18,18,24,.97); border: 1px solid var(--nf-accent, #ed2553); border-radius: 12px; padding: 8px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.75); color: #fff; font-size: 12px; max-width: 95vw; }
+        body.nf-batch-mode .nf-toast { top: calc(8px + var(--nf-sat)); bottom: auto; }
+        #nf-batch-bar { position: fixed; left: 50%; bottom: calc(66px + var(--nf-sab)); transform: translateX(-50%); z-index: 99994; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: rgba(18,18,24,.97); border: 1px solid var(--nf-accent, #ed2553); border-radius: 12px; padding: 8px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.75); color: #fff; font-size: 12px; max-width: 95vw; }
         #nf-reader-eta-pill { position: fixed; left: 14px; bottom: calc(70px + var(--nf-sab)); z-index: 99991; background: rgba(16,16,20,.86); color: #ddd; border: 1px solid rgba(255,255,255,.15); border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 700; pointer-events: none; opacity: 0; transition: opacity .25s ease; }
         #nf-reader-eta-pill.visible { opacity: 1; }
         .nf-cat-reset-bar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
