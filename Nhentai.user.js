@@ -240,7 +240,7 @@
         uiFontSizePct: [80, 140, 5],
         readerAutoAdvanceSec: [3, 60, 1],
         readerPreloadCount: [1, 10, 1],
-        readerTapZonePct: [20, 45, 2],
+        readerTapZonePct: [20, 44, 2],
         readerMaxWidthPct: [60, 100, 5],
         globalMinPages: [0, 1000, 5],
         globalMaxPages: [0, 1000, 5],
@@ -14839,8 +14839,6 @@
             ['enableCollectionSnapshots', 'Collection snapshots', 'Save and restore named snapshots of ratings, tags, status, notes, and queue.'],
             { range: 'readingPageGoal', name: 'Daily page goal', desc: 'Target pages reached per day (0 = off).', fmt: v => v ? `${v}p` : 'Off' },
             ['enableOfflinePacks', 'Reading packs', 'Add a Reading Packs panel showing queued galleries with their offline save state.'],
-            ['autoRemoveCompletedQueue', 'Auto-remove completed queue items', 'Automatically remove a gallery from your reading queue once you reach the final page.'],
-            ['enableContinueShelf', 'Continue reading shelf', 'Show a horizontal Continue Reading shelf of in-progress galleries on listing pages.'],
             ['queuePickWeighted', 'Pick for me (weighted)', 'Prefer unread/in-progress items when picking a random gallery from your queue.']
         ]},
         { title: 'Search & Blacklist', key: 'filters', group: 'Queue, Search & Filters', icon: 'fa-filter', color: '#ef4444', sub: 'Saved search, quick-filter, page limits, blacklist', items: [
@@ -14860,8 +14858,7 @@
                 ['hide', 'Hide matching cards']
             ]},
             { toggle: 'blacklistPlaceholderReveal', depends: 'enableBlacklist', name: 'Show placeholder on hidden cards', desc: 'Replace hidden cards with a tap-to-reveal placeholder instead of collapsing the grid slot.' },
-            { custom: 'blacklistRules', depends: 'enableBlacklist', name: 'Blocked terms / tags', desc: 'Add rules with a type and term. One-tap block buttons on tags add rules automatically.' },
-            ['blacklistPlaceholderReveal', 'Tap to reveal hidden blacklisted cards', 'When hiding blacklisted cards, leave a placeholder you can tap to temporarily reveal them.']
+            { custom: 'blacklistRules', depends: 'enableBlacklist', name: 'Blocked terms / tags', desc: 'Add rules with a type and term. One-tap block buttons on tags add rules automatically.' }
         ]},
         { title: 'Privacy & Stealth', key: 'privacy', group: 'Privacy, Data & Power Tools', icon: 'fa-shield-alt', color: '#64748b', sub: 'Blur, auto-blur tags, stealth tab, PIN lock', items: [
             ['privacyBlur', 'Privacy thumbnail blur', 'Blur covers and thumbnails (cards, queue, history, gallery thumbs) until you hover or tap them.'],
@@ -16821,7 +16818,7 @@
                 }
             }
 
-            if (isBatchQueueMode && e.button === 0) {
+            if (isBatchQueueMode && e.button === 0 && !target.closest('.nf-card-peek-btn, .queue-trigger, .queue-remove, .nf-tag-block-mini, .nf-bl-placeholder')) {
                 const gal = target.closest(SEL.gallery);
                 if (gal && gal.dataset.gid) {
                     stopEvent(e);
