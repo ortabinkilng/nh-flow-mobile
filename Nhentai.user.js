@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      5.0.6 Mobile
+// @version      5.0.7 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -17886,13 +17886,14 @@
     function nfCleanTitleText(raw) {
         const str = String(raw || '').trim();
         if (!str) return '';
-        // Strip all [bracket], (paren), and {brace} metadata groups anywhere in the title
-        let cleaned = str.replace(/\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^}]*\})\s*/g, ' ');
+        // Strip ASCII and full-width/CJK bracket, paren, and brace metadata groups anywhere in the title
+        const groupRe = /\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|【[^】]*】|［[^］]*］|（[^）]*）|｛[^｝]*｝|〔[^〕]*〕)\s*/g;
+        let cleaned = str.replace(groupRe, ' ');
         // Collapse empty separator pairs and trim dangling separators left behind after stripping
         cleaned = cleaned
-            .replace(/\s*[|/]\s*(?=[|/])/g, ' ')
-            .replace(/^(?:\s*[|/–—-]\s*)+/, '')
-            .replace(/(?:\s*[|/–—-]\s*)+$/, '')
+            .replace(/\s*[|/｜／]\s*(?=[|/｜／])/g, ' ')
+            .replace(/^(?:\s*[|/｜／–—_-]\s*)+/, '')
+            .replace(/(?:\s*[|/｜／–—_-]\s*)+$/, '')
             .replace(/\s{2,}/g, ' ')
             .trim();
         return cleaned || str;
