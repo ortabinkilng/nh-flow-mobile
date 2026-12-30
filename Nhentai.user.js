@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhentai Flow Heavy
 // @namespace    NEnhanced
-// @version      5.0.7 Mobile
+// @version      5.1.0 Mobile
 // @description  Flip through gallery pages directly on a card, save galleries to your reading queue, scroll to the next results page, and more. Optimized & mobile-friendly build.
 // @author       ortabinkilng
 // @homepageURL  https://greasyfork.org/en/scripts/610039-nhentai-flow-heavy
@@ -9054,7 +9054,7 @@
             if ('fetchPriority' in img) img.fetchPriority = priority;
             img.src = src;
             if (typeof img.decode === 'function') img.decode().catch(() => {});
-            lruMapSet(nfDecodedImgPool, src, img, 8);
+            lruMapSet(nfDecodedImgPool, src, img, 20);
         };
 
         if (curMatch) {
@@ -9708,7 +9708,16 @@
                     res();
                 };
                 const tid = setTimeout(fin, 8000);
-                im.onload = fin;
+                im.onload = () => {
+                    if (typeof nfDecodedImgPool !== 'undefined') {
+                        lruMapSet(nfDecodedImgPool, src, im, 24);
+                    }
+                    if (typeof im.decode === 'function') {
+                        im.decode().then(fin, fin);
+                    } else {
+                        fin();
+                    }
+                };
                 im.onerror = fin;
                 im.src = src;
             });
@@ -9931,15 +9940,46 @@
                         splitWrap.remove();
                     }
                     mainImg.classList.remove('nf-split-left', 'nf-split-right');
-                    mainImg.src = nextImgSrc;
-                    if (useGpuView && typeof nfBlitCachedGlSync === 'function' && nfBlitCachedGlSync(mainImg, nextImgSrc)) {
-                        mainImg.dataset.nfGpuProcessed = '1';
+                    const swapSeq = (imageContainer._nfSwapSeq || 0) + 1;
+                    imageContainer._nfSwapSeq = swapSeq;
+                    const commitImgSwap = () => {
+                        if (imageContainer._nfSwapSeq !== swapSeq || !mainImg.isConnected) return;
+                        mainImg.src = nextImgSrc;
+                        if (useGpuView && typeof nfBlitCachedGlSync === 'function' && nfBlitCachedGlSync(mainImg, nextImgSrc)) {
+                            mainImg.dataset.nfGpuProcessed = '1';
+                        } else {
+                            // Never leave the previous page's WebGL/auto-crop canvas visible while the new page loads
+                            imageContainer.querySelectorAll('.nf-gl-view').forEach(el => el.remove());
+                            mainImg.style.display = '';
+                        }
+                        try { nfApplyGalleryOrientation(gid); } catch (_) {}
+                    };
+                    const pooledImg = (typeof nfDecodedImgPool !== 'undefined') ? nfDecodedImgPool.get(nextImgSrc) : null;
+                    const gpuReady = useGpuView && typeof nfBlitCachedGlSync === 'function';
+                    if (gpuReady || (pooledImg && pooledImg.complete && pooledImg.naturalWidth > 0)) {
+                        commitImgSwap();
                     } else {
-                        // Never leave the previous page's WebGL/auto-crop canvas visible while the new page loads
-                        imageContainer.querySelectorAll('.nf-gl-view').forEach(el => el.remove());
-                        mainImg.style.display = '';
+                        const tmp = new Image();
+                        tmp.decoding = 'async';
+                        let done = false;
+                        const finishSwap = () => {
+                            if (done) return;
+                            done = true;
+                            clearTimeout(fallbackTimer);
+                            tmp.onload = tmp.onerror = null;
+                            if (tmp.complete && tmp.naturalWidth > 0 && typeof nfDecodedImgPool !== 'undefined') {
+                                lruMapSet(nfDecodedImgPool, nextImgSrc, tmp, 24);
+                            }
+                            commitImgSwap();
+                        };
+                        const fallbackTimer = setTimeout(finishSwap, 350);
+                        tmp.onload = () => {
+                            if (typeof tmp.decode === 'function') tmp.decode().then(finishSwap, finishSwap);
+                            else finishSwap();
+                        };
+                        tmp.onerror = finishSwap;
+                        tmp.src = nextImgSrc;
                     }
-                    try { nfApplyGalleryOrientation(gid); } catch (_) {}
                     const nextUrl = `/g/${gid}/${nextP}/`;
                     if (typeof window.__nfSilentReplaceUrl === 'function') {
                         window.__nfSilentReplaceUrl(nextUrl);
@@ -14993,6 +15033,7 @@
                     <button type="button" id="nf-import-btn" class="nf-btn"><i class="fa fa-upload"></i><span class="nf-btn-label">Import</span></button>
                     <button type="button" id="nf-favcopy-btn" class="nf-btn"><i class="fa fa-copy"></i><span class="nf-btn-label">Copy Favs</span></button>
                     <button type="button" id="nf-stats-btn" class="nf-btn"><i class="fa fa-chart-bar"></i><span class="nf-btn-label">Stats</span></button>
+                    <button type="button" id="nf-clear-cache-btn" class="nf-btn"><i class="fa fa-broom"></i><span class="nf-btn-label">Clear Cache</span></button>
                 </div>
                 <div class="nf-section-title" style="margin-top:12px;">Power &amp; Extreme Tools</div>
                 <div class="nf-power-grid">
@@ -15331,6 +15372,60 @@
                 };
             });
             overlay.querySelector('#nf-stats-btn').onclick = openDataSummaryModal;
+            const clearCacheBtn = overlay.querySelector('#nf-clear-cache-btn');
+            if (clearCacheBtn) {
+                clearCacheBtn.onclick = () => {
+                    if (!confirm('Clear temporary caches?\n\nClears cached metadata, page counts, series/artist lookups, and image hashes.\n\nYour queue, history, ratings, favorites, notes, settings, and Offline Library are NOT affected.')) return;
+                    let removed = 0;
+                    const clearMap = (m) => {
+                        if (m && typeof m.clear === 'function') {
+                            removed += (typeof m.size === 'number' ? m.size : 0);
+                            m.clear();
+                        }
+                    };
+                    clearMap(typeof metaCache !== 'undefined' ? metaCache : null);
+                    clearMap(typeof metaInflight !== 'undefined' ? metaInflight : null);
+                    clearMap(typeof metaFail !== 'undefined' ? metaFail : null);
+                    clearMap(typeof titleTokenCache !== 'undefined' ? titleTokenCache : null);
+                    clearMap(typeof rlStampCache !== 'undefined' ? rlStampCache : null);
+                    clearMap(typeof readerNextImgCache !== 'undefined' ? readerNextImgCache : null);
+                    clearMap(typeof nfExtJsonCache !== 'undefined' ? nfExtJsonCache : null);
+                    clearMap(typeof nfCorsBlobCache !== 'undefined' ? nfCorsBlobCache : null);
+                    clearMap(typeof nfGlReadyCache !== 'undefined' ? nfGlReadyCache : null);
+                    if (typeof pageCountCache === 'object' && pageCountCache) {
+                        removed += Object.keys(pageCountCache).length;
+                        pageCountCache = {};
+                    }
+                    if (typeof savePageCountTimer !== 'undefined') {
+                        clearTimeout(savePageCountTimer);
+                        savePageCountTimer = null;
+                    }
+                    if (typeof pageCountDirty !== 'undefined') pageCountDirty = false;
+                    try {
+                        if (localStorage.getItem(PAGE_COUNT_CACHE_KEY) !== null) {
+                            localStorage.removeItem(PAGE_COUNT_CACHE_KEY);
+                        }
+                        if (localStorage.getItem('nhentai_flow_imghash_v1') !== null) {
+                            localStorage.removeItem('nhentai_flow_imghash_v1');
+                            removed++;
+                        }
+                    } catch (_) {}
+                    try {
+                        const sKeys = [];
+                        for (let i = 0; i < sessionStorage.length; i++) {
+                            const k = sessionStorage.key(i);
+                            if (k && (k.startsWith('nf_meta_') || k.startsWith('nf_seq5_') || k.startsWith('nf_art2_'))) {
+                                sKeys.push(k);
+                            }
+                        }
+                        sKeys.forEach(k => {
+                            sessionStorage.removeItem(k);
+                            removed++;
+                        });
+                    } catch (_) {}
+                    showToast(removed ? `Cleared cache (${removed} entries)` : 'Cache already empty');
+                };
+            }
             overlay.querySelector('#nf-pw-offline').onclick = openOfflineLibraryModal;
             const packsBtn = overlay.querySelector('#nf-pw-packs');
             if (packsBtn) packsBtn.onclick = () => openReadingPacksModal();
@@ -18443,7 +18538,12 @@
     function nfInitArtistWorksStrip() {
         if (!settings.showArtistWorksStrip || !/^\/g\/\d+\/?$/.test(window.location.pathname)) return;
         const curId = window.location.pathname.match(/^\/g\/(\d+)/)?.[1];
-        if (!curId || document.querySelector('.nf-artist-strip')) return;
+        if (!curId) return;
+        const existingStrip = document.querySelector('.nf-artist-strip');
+        if (existingStrip) {
+            if (existingStrip.dataset.forGid === curId) return;
+            existingStrip.remove();
+        }
         const { artist, lang } = nfGetCurrentGalleryLangArtist(curId);
         if (!artist) return;
         const infoBlock = document.querySelector('#info-block');
@@ -18452,10 +18552,17 @@
         const pos = infoBlock ? 'afterend' : 'beforebegin';
         const cacheKey = `nf_art2_${artist}_${lang || 'all'}`;
         const render = (items) => {
+            const liveGid = window.location.pathname.match(/^\/g\/(\d+)\/?$/)?.[1];
             const filtered = (items || []).filter(g => String(g.id) !== String(curId)).slice(0, 12);
-            if (!filtered.length || !anchor.isConnected || document.querySelector('.nf-artist-strip')) return;
+            if (!filtered.length || !anchor.isConnected || liveGid !== curId) return;
+            const curStrip = document.querySelector('.nf-artist-strip');
+            if (curStrip) {
+                if (curStrip.dataset.forGid === curId) return;
+                curStrip.remove();
+            }
             const box = document.createElement('div');
             box.className = 'nf-artist-strip';
+            box.dataset.forGid = curId;
             box.innerHTML = `
                 <div class="nf-artist-strip-head">
                     <span><i class="fa fa-palette"></i> More by ${escHtml(artist)}</span>
@@ -18489,15 +18596,21 @@
         const type = m[1];
         const slug = decodeURIComponent(m[2] || '').replace(/-/g, ' ').trim();
         const h1 = document.querySelector('h1');
-        if (!h1 || h1.querySelector('.nf-tax-watch')) return;
+        if (!h1) return;
         let name = slug;
         const h1Text = h1.textContent.trim();
         if (h1Text && h1Text.length <= 60 && !/^(artists?|tags?|parodies|groups?|characters?)\b/i.test(h1Text)) name = h1Text;
         if (!name) return;
         const q = `${type}:"${name}"`;
+        const existingWatch = h1.querySelector('.nf-tax-watch');
+        if (existingWatch) {
+            if (existingWatch.dataset.forKey === q) return;
+            existingWatch.remove();
+        }
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'nf-btn nf-btn-ghost nf-tax-watch';
+        btn.dataset.forKey = q;
         btn.style.marginLeft = '8px';
         const syncLbl = () => {
             const list = nfExtReadJson(NF_EXT_KEYS.watchlist, []);
@@ -18537,7 +18650,12 @@
     function nfInitSequelBanner() {
         if (!/^\/g\/\d+\/?$/.test(window.location.pathname)) return;
         const curId = window.location.pathname.match(/^\/g\/(\d+)/)?.[1];
-        if (!curId || document.querySelector('.nf-sequel-banner')) return;
+        if (!curId) return;
+        const existingBanner = document.querySelector('.nf-sequel-banner');
+        if (existingBanner) {
+            if (existingBanner.dataset.forGid === curId) return;
+            existingBanner.remove();
+        }
         const h1 = document.querySelector('#info h1, h1.title');
         if (!h1) return;
         const coreTitle = h1.querySelector('.pretty')?.textContent || h1.textContent;
@@ -18563,17 +18681,27 @@
         if (matches.length) {
             const banner = document.createElement('div');
             banner.className = 'nf-sequel-banner';
+            banner.dataset.forGid = curId;
             const first = matches[0];
             banner.innerHTML = `<span><i class="fa fa-layer-group"></i> Related in <strong>${escHtml(first.source)}</strong> (${matches.length}):</span> <a href="/g/${escHtml(first.id)}/">${escHtml(first.title.slice(0, 65))}</a>`;
+            banner.querySelector('a')?.addEventListener('click', () => banner.remove(), { once: true });
             h1.insertAdjacentElement('afterend', banner);
             return;
         }
         if (settings.enableSeriesAutoLink) {
             nfFindNextChapter(curId, coreTitle).then(ch => {
-                if (!ch || !h1.isConnected || document.querySelector('.nf-sequel-banner')) return;
+                const liveGid = window.location.pathname.match(/^\/g\/(\d+)\/?$/)?.[1];
+                if (!ch || !h1.isConnected || liveGid !== curId || String(ch.id) === curId) return;
+                const curBanner = document.querySelector('.nf-sequel-banner');
+                if (curBanner) {
+                    if (curBanner.dataset.forGid === curId) return;
+                    curBanner.remove();
+                }
                 const banner = document.createElement('div');
                 banner.className = 'nf-sequel-banner';
+                banner.dataset.forGid = curId;
                 banner.innerHTML = `<span><i class="fa fa-step-forward"></i> Next Chapter:</span> <a href="/g/${escHtml(ch.id)}/">${escHtml(ch.title.slice(0, 65))}</a>`;
+                banner.querySelector('a')?.addEventListener('click', () => banner.remove(), { once: true });
                 h1.insertAdjacentElement('afterend', banner);
             }).catch(() => {});
         }
@@ -18584,9 +18712,15 @@
         if (!/^\/g\/\d+\/?$/.test(window.location.pathname)) return;
         const gid = window.location.pathname.match(/^\/g\/(\d+)/)?.[1];
         const info = document.querySelector('#info .buttons, #info');
-        if (!gid || !info || info.querySelector('.nf-gal-ext-bar')) return;
+        if (!gid || !info) return;
+        const existingBar = info.querySelector('.nf-gal-ext-bar');
+        if (existingBar) {
+            if (existingBar.dataset.forGid === gid) return;
+            existingBar.remove();
+        }
         const bar = document.createElement('div');
         bar.className = 'nf-gal-ext-bar';
+        bar.dataset.forGid = gid;
         bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;';
         bar.innerHTML = `
             <button type="button" class="btn btn-secondary nf-g-offline"><i class="fa fa-hdd"></i> Save Offline</button>
